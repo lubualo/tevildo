@@ -1,4 +1,5 @@
-FROM python:3.14.2-slim
+# Python 3.14: newest version the Vercel Python runtime supports (3.12-3.14)
+FROM python:3.14.11-slim
 
 # Set working directory in container
 WORKDIR /app

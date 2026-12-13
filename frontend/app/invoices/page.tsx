@@ -24,7 +24,7 @@ AlertDialogTitle,
 AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { type Invoice } from "@/lib/schemas/invoice";
-import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { ErrorAlert } from "@/components/error-alert";
 
 interface InvoiceListResponse {
@@ -41,25 +41,25 @@ const [error, setError] = useState<string | null>(null);
 const [actionError, setActionError] = useState<string | null>(null);
 const router = useRouter();
 
+const requestInvoices = () =>
+    loadJson<InvoiceListResponse>("/api/invoices", "Failed to fetch invoices");
+
+const applyInvoices = (result: LoadResult<InvoiceListResponse | null>) => {
+    setInvoices(result.data?.invoices ?? []);
+    setError(result.error);
+    setLoading(false);
+};
+
+// Reload (retry button, after a delete): reset state, then load
 const fetchInvoices = async () => {
-    try {
     setLoading(true);
     setError(null);
-    const response = await apiFetch("/api/invoices");
-    if (!response.ok) {
-        throw new Error(await apiErrorMessage(response, "Failed to fetch invoices"));
-    }
-    const data: InvoiceListResponse = await response.json();
-    setInvoices(data.invoices);
-    } catch (err) {
-    setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-    setLoading(false);
-    }
+    applyInvoices(await requestInvoices());
 };
 
 useEffect(() => {
-    fetchInvoices();
+    // State is applied in the promise callback, not in the effect body
+    requestInvoices().then(applyInvoices);
 }, []);
 
 const handleDelete = async (invoiceId: string) => {

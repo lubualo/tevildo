@@ -13,6 +13,9 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
 
   if (response.status === 401 && typeof window !== "undefined" && window.location.pathname !== "/login") {
     const next = window.location.pathname + window.location.search;
+    // Full navigation on purpose: drop all client state of the expired session.
+    // (Not a component, so the Next router isn't available here.)
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`/login?next=${encodeURIComponent(next)}`);
   }
 
@@ -90,4 +93,30 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
   link.remove();
   URL.revokeObjectURL(url);
   return null;
+}
+
+export type LoadResult<T> = { data: T; error: null } | { data: null; error: string };
+
+/**
+ * GET a JSON resource without touching component state, so pages can apply
+ * the result from a promise callback (keeps setState out of effect bodies).
+ * With `notFoundAsNull`, a 404 is a normal "no data yet" result.
+ */
+export async function loadJson<T>(
+  path: string,
+  fallback: string,
+  options: { notFoundAsNull?: boolean } = {},
+): Promise<LoadResult<T | null>> {
+  try {
+    const response = await apiFetch(path);
+    if (options.notFoundAsNull && response.status === 404) {
+      return { data: null, error: null };
+    }
+    if (!response.ok) {
+      return { data: null, error: await apiErrorMessage(response, fallback) };
+    }
+    return { data: (await response.json()) as T, error: null };
+  } catch {
+    return { data: null, error: "Could not reach the server. Please try again." };
+  }
 }

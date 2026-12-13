@@ -24,8 +24,7 @@ class InvoiceResponse(BaseModel):
     notes: Optional[str] = None
     locked_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True  # Allows conversion from ORM models
+    model_config = ConfigDict(from_attributes=True)  # Allows conversion from ORM models
 
 class InvoiceListResponse(BaseModel):
     """Response model for invoice list endpoint."""

@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { type UsageResponse } from "@/lib/schemas/usage";
-import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { ErrorAlert } from "@/components/error-alert";
 
 export default function DashboardPage() {
@@ -22,25 +22,25 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const requestUsage = () =>
+    loadJson<UsageResponse>("/api/monotributo/usage", "Failed to fetch usage data");
+
+  const applyUsage = (result: LoadResult<UsageResponse | null>) => {
+    setData(result.data);
+    setError(result.error);
+    setLoading(false);
+  };
+
+  // Reload (retry button, after actions): reset state, then load
   const fetchUsage = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await apiFetch("/api/monotributo/usage");
-      if (!response.ok) {
-        throw new Error(await apiErrorMessage(response, "Failed to fetch usage data"));
-      }
-      const result: UsageResponse = await response.json();
-      setData(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setError(null);
+    applyUsage(await requestUsage());
   };
 
   useEffect(() => {
-    fetchUsage();
+    // State is applied in the promise callback, not in the effect body
+    requestUsage().then(applyUsage);
   }, []);
 
   const formatCurrency = (value: number) => {

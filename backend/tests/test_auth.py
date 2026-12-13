@@ -5,7 +5,7 @@ route walk that proves every non-public endpoint requires a session.
 import re
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.openapi.utils import get_openapi
 from itsdangerous import URLSafeTimedSerializer
 
 from app import auth
@@ -21,10 +21,16 @@ PUBLIC_ROUTES = {
 
 
 def _all_routes():
-    for route in app.routes:
-        if isinstance(route, APIRoute):
-            for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-                yield method, route.path
+    """Every operation the app serves, via the public OpenAPI generator.
+
+    (FastAPI >= 0.16x keeps included routers as nested nodes in app.routes, so
+    walking app.routes directly would silently miss them.) Routes hidden with
+    include_in_schema=False would not appear here: don't hide API routes.
+    """
+    spec = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    for path, item in spec["paths"].items():
+        for method in item:
+            yield method.upper(), path
 
 
 PROTECTED_ROUTES = sorted(r for r in _all_routes() if r not in PUBLIC_ROUTES)
@@ -36,7 +42,8 @@ def _login(client, username=TEST_USERNAME, password=TEST_PASSWORD):
 
 def test_public_routes_exist():
     assert PUBLIC_ROUTES <= set(_all_routes())
-    assert len(PROTECTED_ROUTES) > 10
+    # Guard against the route walk silently finding nothing (17 protected today)
+    assert len(PROTECTED_ROUTES) >= 17
 
 
 @pytest.mark.parametrize("method,path", PROTECTED_ROUTES, ids=lambda x: str(x))

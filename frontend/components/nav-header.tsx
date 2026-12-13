@@ -27,6 +27,8 @@ export function NavHeader({ title, subtitle }: NavHeaderProps) {
     try {
       await apiFetch("/api/auth/logout", { method: "POST" });
     } finally {
+      // Full navigation on purpose: logout must drop all client-side state.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/login");
     }
   };

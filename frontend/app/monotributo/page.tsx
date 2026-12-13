@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { type CurrentCategoriesResponse } from "@/lib/schemas/monotributo";
-import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { ErrorAlert } from "@/components/error-alert";
 
 export default function MonotributoPage() {
@@ -23,30 +23,31 @@ export default function MonotributoPage() {
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
+  // A 404 means a fresh install with no category version yet: the page then
+  // offers to load the table from ARCA instead of showing an error.
+  const requestCategories = () =>
+    loadJson<CurrentCategoriesResponse>(
+      "/api/monotributo/categories/current",
+      "Failed to fetch category data",
+      { notFoundAsNull: true },
+    );
+
+  const applyCategories = (result: LoadResult<CurrentCategoriesResponse | null>) => {
+    setData(result.data);
+    setError(result.error);
+    setLoading(false);
+  };
+
+  // Reload (retry button, after an ARCA update): reset state, then load
   const fetchCategories = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await apiFetch("/api/monotributo/categories/current");
-      if (response.status === 404) {
-        // Fresh install: no category version yet; offer to load it from ARCA
-        setData(null);
-        return;
-      }
-      if (!response.ok) {
-        throw new Error(await apiErrorMessage(response, "Failed to fetch category data"));
-      }
-      const result: CurrentCategoriesResponse = await response.json();
-      setData(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setError(null);
+    applyCategories(await requestCategories());
   };
 
   useEffect(() => {
-    fetchCategories();
+    // State is applied in the promise callback, not in the effect body
+    requestCategories().then(applyCategories);
   }, []);
 
   const handleUpdate = async () => {
