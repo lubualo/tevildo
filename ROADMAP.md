@@ -205,13 +205,114 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 ---
 
-## Phase 5 – Quality & Polish
+## Phase 5 – Cloud-Ready Backend (still runs locally)
 
-**Goal:** Make it pleasant and safe to use long-term.
+**Goal:** Make the app deployable to free cloud hosting without losing local development.
 
-- Validation & error handling
+**Target stack (all free tier):** Vercel Hobby (Next.js + FastAPI as Python functions, region `gru1`, same domain), Neon Postgres (via Vercel Marketplace), Vercel Blob (PDFs, served only through the API).
+
+### Backend
+- [ ] `DATABASE_URL` from env; SQLite `PRAGMA` listener only applies to SQLite engines
+- [ ] Verify the existing migration chain runs cleanly on Postgres (never edit committed migrations)
+- [ ] `docker-compose.yml` adds a `postgres` service (local mirrors prod)
+- [ ] Storage abstraction: `local` (filesystem, dev) and `blob` (Vercel Blob, prod); `relative_path` becomes the object key, SHA-256 kept
+- [ ] Remove boot-time work for serverless: migrations become an explicit step, category seeding becomes a one-shot script/admin endpoint
+- [ ] Drop unused Tesseract from the Docker image; remove `--reload` outside dev
+
+### Auth (single user)
+- [ ] Credentials from env: `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` (argon2), `SESSION_SECRET`
+- [ ] `POST /api/auth/login` / `logout`: signed `httpOnly`, `Secure`, `SameSite=Lax` session cookie
+- [ ] Every router protected except health + login
+
+### Hardening (public internet)
+- [ ] Input validation at boundaries: upload size/MIME limits, field validation on all write endpoints
+- [ ] Consistent error responses; no stack traces or internal paths leaked
+- [ ] Frontend error states for failed requests
+
+### Frontend
+- [ ] Replace hardcoded `http://localhost:8000` with relative `/api/...` (dev proxy via Next rewrites)
+- [ ] `/login` page + middleware redirect when unauthenticated
+
+### Docs
+- [ ] Update `CLAUDE.md`, `ARCHITECTURE.md`, `MIGRATIONS.md` (Postgres, cloud hosting, ARCA no longer non-goals)
+
+### Definition of done
+- [ ] `make up` runs the full app locally on Postgres with login
+- [ ] No behavior change for existing features
+
+---
+
+## Phase 6 – Deploy & Data Migration
+
+**Goal:** Tevildo online at `*.vercel.app`, with existing data moved verifiably.
+
+- [ ] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace
+- [ ] Secrets only in Vercel env vars
+- [ ] `alembic upgrade head` against Neon as a manual/CI step
+- [ ] One-time migration script: SQLite rows → Neon, PDFs → Blob, **re-verify every SHA-256** after upload
+- [ ] Row counts and rolling totals match before/after
+- [ ] Excel / ZIP / backup exports work against Postgres + Blob (edge cases: no invoices, unlocked invoices, missing PDFs)
+
+### Definition of done
+- [ ] Production app shows the same invoices, totals and PDFs as local
+- [ ] Unauthenticated requests get 401 / redirect to login
+
+---
+
+## Phase 7 – ARCA Connectivity (homologación)
+
+**Goal:** Prove ARCA web services work from the production host before building features on top.
+
+- [ ] Homologación certificate via WSASS; key stored as base64 env secret (never in repo, DB or Blob)
+- [ ] WSAA client (TRA signed with `cryptography`, SOAP via `zeep`); access ticket (12h) cached in DB
+- [ ] ARCA-only TLS context with lowered OpenSSL security level ("dh key too small")
+- [ ] Dummy + last-authorized-number calls for WSFEXv1 (E) and WSFEv1 (C)
+- [ ] **Run from the deployed Vercel function** to rule out foreign-IP blocking (fallback: small relay in AR)
+- [ ] `arca_request_log` table: every request/response persisted, never overwritten
+
+### Definition of done
+- [ ] WSAA login + last-number queries succeed from local and from Vercel
+
+---
+
+## Phase 8 – Invoice Issuance (homologación)
+
+**Goal:** Issue recurring invoices from templates instead of using the ARCA website.
+
+### Backend
+- [ ] `invoice_template` table (client, client country/tax ID, concept, currency, amount, description, invoice type, punto de venta)
+- [ ] Factura E via WSFEXv1 (`FEXAuthorize`, export type = services, USD + cotización)
+- [ ] Factura C via WSFEv1 (`FECAESolicitar`, concepto = servicios, service period + due date)
+- [ ] Pre-issue Monotributo check: projected rolling total vs category limit (warn/block)
+- [ ] Idempotency: on timeout/error, query last authorized number before any retry
+- [ ] PDF generation (reportlab) with mandatory ARCA QR code
+- [ ] Issued invoice created already locked; FX snapshot = rate declared to ARCA (`fx_source = "ARCA"`)
+
+### Frontend
+- [ ] Templates CRUD
+- [ ] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF
+
+### Definition of done
+- [ ] E and C invoices issued in homologación, with PDF, QR and full request log
+
+---
+
+## Phase 9 – Go Live
+
+- [ ] TOTP second factor (`pyotp`) required before production issuance
+- [ ] Production certificate (Administrador de Certificados Digitales) linked to `wsfex` and `wsfe`
+- [ ] Web-services puntos de venta created (likely one per service)
+- [ ] First low-value real invoice issued and verified in ARCA
+
+---
+
+---
+
+## Ongoing – Polish Backlog
+
+**Goal:** Make it pleasant to use long-term. No phase gate: pick items up when they become annoying.
+
 - UI refinements
-- Import/export edge cases
 - Performance cleanup (only if needed)
 
 ---
@@ -228,11 +329,10 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 ## Explicitly Deferred (Non-Goals)
 
-- ARCA / AFIP integration
 - Multi-user support
-- Cloud sync
 - Mobile-first UX
-- Automated invoice issuance
+- Paid infrastructure (everything must fit free tiers)
+- Fully automated/unattended invoice issuance (every invoice is confirmed by the user)
 
 ---
 
