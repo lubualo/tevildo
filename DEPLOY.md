@@ -55,7 +55,7 @@ Migrations never run at function startup. Consequences to keep in mind:
 
 - **Migrations must stay backward compatible** (MIGRATIONS.md rule 4): the schema is upgraded slightly before the new code goes live, and stays upgraded if a later build step fails or a deployment is rolled back.
 - **Merging to `main` migrates production.** Review a migration before merging the PR that contains it.
-- **Preview builds of unmerged branches migrate the preview database.** If an abandoned branch leaves it at an unknown revision, reset it: delete the Neon `preview` branch, create it again from an **empty** point (never from `main`, which holds production data), update the two Preview URLs if they changed, and redeploy.
+- **Preview builds of unmerged branches migrate the preview database.** If an abandoned branch leaves it at an unknown revision, reset it: empty it as in "Resetting the preview data" below.
 - **Rollback:** Vercel's instant rollback restores code, not schema. To restore data, use Neon's point-in-time restore, or a branch taken before a risky migration.
 
 ---
@@ -103,7 +103,7 @@ This sets `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED` (direct) and the `PG*
 
 Then, in the Neon console (Vercel dashboard → Storage → the Neon database → Open in Neon):
 
-1. Create a branch named **`preview`** from `main` **now, while `main` is still empty**.
+1. Create a branch named **`preview`** from `main` **now, while `main` is still empty**, with **no expiration** (the console may preset one; the branch Overview must say "Expires: Never", or Neon deletes it and every preview loses its database).
 2. Copy its pooled connection string (host contains `-pooler`) and its direct one.
 
 Add them to Preview (each command prompts for the value):

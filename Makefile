@@ -93,8 +93,7 @@ copy-sqlite:
 # `vercel env run`) and BLOB_READ_WRITE_TOKEN; the script asks for any that
 # are unset, hidden. See DEPLOY.md, "Moving the data".
 copy-data:
-	TARGET_DATABASE_URL="$${TARGET_DATABASE_URL:-$$DATABASE_URL_UNPOOLED}" \
-		docker compose --profile ops run --rm ops python -m scripts.copy_data --target-storage blob $(args)
+	docker compose --profile ops run --rm ops python -m scripts.copy_data --target-storage blob $(args)
 
 # Generate login credentials (prompts for the password; paste output into backend/.env)
 auth-setup:
