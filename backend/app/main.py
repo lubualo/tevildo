@@ -5,8 +5,10 @@ Minimal setup for Phase 0 - just health check endpoint.
 """
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import logging
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.settings import settings
 from app.auth import check_auth_config, require_session
@@ -50,16 +52,31 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.debug else None,
 )
 
-# Configure CORS
-# Matches localhost and 127.0.0.1 on any port: exact-string allow_origins broke
-# whenever the browser used 127.0.0.1 or Next.js fell back to another port.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+logger = logging.getLogger("tevildo")
+
+# No CORS middleware: the browser only talks to one origin (Next rewrites
+# /api to FastAPI in dev; FastAPI serves /api on the same domain in prod),
+# so cross-origin requests are simply not allowed.
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Log the full traceback; never send internals (paths, SQL, stack) to clients."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    # The invoice PDF is embedded in an iframe on our own pages only.
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    if request.url.path.startswith("/api/"):
+        # Financial data: never cache in browsers or CDNs.
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 # Register API routers. Everything except health and login/logout requires
 # a valid session (tests/test_auth.py enforces this for every route).

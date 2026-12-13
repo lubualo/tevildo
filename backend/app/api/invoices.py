@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 from typing import List
 
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -25,10 +25,13 @@ from app.services.pdf_parser import InvoiceParser
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 
+# Vercel Functions reject request bodies over 4.5 MB; keep uploads under that.
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+
 @router.get("", response_model=InvoiceListResponse)
 async def list_invoices(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db)
 ):
     """
@@ -216,16 +219,23 @@ async def upload_invoice(
             detail="Only PDF files are accepted"
         )
 
-    # Read file content
-    content = await file.read()
+    # Read at most one byte past the limit, so oversized uploads aren't buffered whole
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
     file_size = len(content)
 
-    # Validate file size (max 10MB)
-    max_size = 10 * 1024 * 1024  # 10MB
-    if file_size > max_size:
+    if file_size > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Max size: {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+        )
+    if file_size == 0:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+
+    # The declared content type is client-controlled: check the PDF signature too
+    if not content.startswith(b"%PDF-"):
         raise HTTPException(
             status_code=400,
-            detail=f"File too large. Max size: {max_size / 1024 / 1024}MB"
+            detail="Only PDF files are accepted"
         )
 
     # Generate UUIDs

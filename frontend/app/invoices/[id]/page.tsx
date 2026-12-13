@@ -30,7 +30,8 @@ import {
   type Invoice,
   type ParsedDataAttempt
 } from "@/lib/schemas/invoice";
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
 
 export default function InvoiceDetailPage() {
 const params = useParams();
@@ -128,7 +129,11 @@ useEffect(() => {
         const response = await apiFetch(`/api/invoices/${invoiceId}`);
 
         if (!response.ok) {
-        throw new Error("Failed to fetch invoice");
+        throw new Error(
+            response.status === 404
+            ? "Invoice not found"
+            : await apiErrorMessage(response, "Failed to fetch invoice")
+        );
         }
 
         const data: Invoice = await response.json();
@@ -212,8 +217,7 @@ const onSubmit = async (data: InvoiceFormData) => {
     });
 
     if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Failed to save invoice");
+        throw new Error(await apiErrorMessage(response, "Failed to save invoice"));
     }
 
     const updatedInvoice: Invoice = await response.json();
@@ -241,8 +245,7 @@ const handleLock = async () => {
     });
 
     if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Failed to lock invoice");
+        throw new Error(await apiErrorMessage(response, "Failed to lock invoice"));
     }
 
     const lockedInvoice: Invoice = await response.json();
@@ -307,7 +310,7 @@ if (loading) {
 if (!invoice) {
     return (
     <div className="container mx-auto p-8">
-        <p className="text-red-500">Invoice not found</p>
+        <ErrorAlert message={error || "Invoice not found"} />
         <Link href="/invoices">
         <Button variant="outline" className="mt-4">Back to Invoices</Button>
         </Link>
@@ -337,8 +340,8 @@ return (
     </div>
 
     {error && (
-        <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded mb-4">
-        {error}
+        <div className="mb-4">
+        <ErrorAlert message={error} />
         </div>
     )}
 

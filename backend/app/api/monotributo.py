@@ -1,6 +1,7 @@
 """
 Monotributo API endpoints.
 """
+import logging
 from typing import List
 from datetime import datetime, timezone, timedelta, date
 from decimal import Decimal
@@ -15,6 +16,8 @@ from app.models.monotributo import MonotributoCategoryVersion, MonotributoCatego
 from app.models.invoice import Invoice
 from app.models.settings import UserSettings
 from app.services.arca_scraper import ARCAScraper
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/monotributo", tags=["monotributo"])
 
@@ -94,10 +97,12 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
     scraper = ARCAScraper()
     try:
         scraped_data = scraper.scrape()
-    except Exception as e:
+    except Exception:
+        # Upstream failure: log the details, return a generic message
+        logger.exception("ARCA scrape failed")
         raise HTTPException(
-            status_code=500,
-            detail=f"Failed to scrape ARCA data: {str(e)}"
+            status_code=502,
+            detail="Could not fetch category data from ARCA. Please try again later."
         )
 
     # Get current version from database

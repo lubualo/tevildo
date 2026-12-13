@@ -24,7 +24,8 @@ AlertDialogTitle,
 AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { type Invoice } from "@/lib/schemas/invoice";
-import { apiFetch } from "@/lib/api";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
 
 interface InvoiceListResponse {
 invoices: Invoice[];
@@ -37,14 +38,16 @@ export default function InvoicesPage() {
 const [invoices, setInvoices] = useState<Invoice[]>([]);
 const [loading, setLoading] = useState(true);
 const [error, setError] = useState<string | null>(null);
+const [actionError, setActionError] = useState<string | null>(null);
 const router = useRouter();
 
 const fetchInvoices = async () => {
     try {
     setLoading(true);
+    setError(null);
     const response = await apiFetch("/api/invoices");
     if (!response.ok) {
-        throw new Error("Failed to fetch invoices");
+        throw new Error(await apiErrorMessage(response, "Failed to fetch invoices"));
     }
     const data: InvoiceListResponse = await response.json();
     setInvoices(data.invoices);
@@ -60,19 +63,22 @@ useEffect(() => {
 }, []);
 
 const handleDelete = async (invoiceId: string) => {
+    setActionError(null);
     try {
     const response = await apiFetch(`/api/invoices/${invoiceId}`, {
         method: "DELETE",
     });
 
     if (!response.ok) {
-        throw new Error("Failed to delete invoice");
+        // Keep the list visible; show the failure above it
+        setActionError(await apiErrorMessage(response, "Failed to delete invoice"));
+        return;
     }
 
     // Refresh the invoice list
     await fetchInvoices();
-    } catch (err) {
-    setError(err instanceof Error ? err.message : "Failed to delete invoice");
+    } catch {
+    setActionError("Could not reach the server. Please try again.");
     }
 };
 
@@ -105,7 +111,7 @@ if (loading) {
 if (error) {
     return (
     <div className="container mx-auto p-8">
-        <p className="text-red-500">Error: {error}</p>
+        <ErrorAlert message={error} onRetry={fetchInvoices} />
     </div>
     );
 }
@@ -116,6 +122,12 @@ return (
         <h1 className="text-3xl font-bold">Invoices</h1>
         <p className="text-muted-foreground">Manage your uploaded invoices</p>
     </div>
+
+    {actionError && (
+        <div className="mb-6">
+        <ErrorAlert message={actionError} />
+        </div>
+    )}
 
     <div className="rounded-md border">
         <Table>

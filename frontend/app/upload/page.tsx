@@ -3,11 +3,19 @@
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { apiFetch } from "@/lib/api";
+import { MAX_UPLOAD_BYTES, apiErrorMessage, apiFetch } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
+
+interface UploadResponse {
+  id: string;
+  status: string;
+  uploaded_at: string;
+  file: { id: string; path: string; size: number; sha256: string };
+}
 
 export default function UploadPage() {
   const [uploading, setUploading] = useState(false);
-  const [uploadedInvoice, setUploadedInvoice] = useState<any>(null);
+  const [uploadedInvoice, setUploadedInvoice] = useState<UploadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -17,6 +25,10 @@ export default function UploadPage() {
     // Validate file type
     if (file.type !== "application/pdf") {
       setError("Only PDF files are accepted");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError(`File too large. Max size: ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB`);
       return;
     }
 
@@ -33,13 +45,14 @@ export default function UploadPage() {
       });
 
       if (!response.ok) {
-        throw new Error(`Upload failed: ${response.statusText}`);
+        throw new Error(await apiErrorMessage(response, "Upload failed"));
       }
 
-      const data = await response.json();
+      const data: UploadResponse = await response.json();
       setUploadedInvoice(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
+      setUploadedInvoice(null);
     } finally {
       setUploading(false);
     }
@@ -84,11 +97,7 @@ export default function UploadPage() {
               <p className="text-sm text-muted-foreground">Uploading...</p>
             )}
 
-            {error && (
-              <div className="p-3 bg-destructive/10 text-destructive rounded-md text-sm">
-                {error}
-              </div>
-            )}
+            <ErrorAlert message={error} />
           </div>
         </CardContent>
       </Card>

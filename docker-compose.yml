@@ -67,5 +67,40 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Next.js dev server. The browser only talks to this origin; /api/* is
+  # proxied to the backend (next.config.ts rewrites via BACKEND_URL).
+  frontend:
+    image: node:24-slim
+    container_name: tevildo-frontend
+    working_dir: /app
+    # Reinstall Linux node_modules only when package-lock.json changes
+    command:
+      - sh
+      - -c
+      - |
+        lock_sha=$$(sha256sum package-lock.json | cut -d' ' -f1)
+        if [ "$$(cat node_modules/.lock-sha 2>/dev/null)" != "$$lock_sha" ]; then
+          npm ci && echo "$$lock_sha" > node_modules/.lock-sha
+        fi
+        exec npm run dev -- --hostname 0.0.0.0 --port 3000
+    environment:
+      - BACKEND_URL=http://backend:8000
+      - NEXT_TELEMETRY_DISABLED=1
+      # File change events don't cross Windows bind mounts: poll instead
+      - WATCHPACK_POLLING=true
+      - CHOKIDAR_USEPOLLING=true
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      # Keep Linux node_modules / build cache separate from the host's
+      - frontend-node-modules:/app/node_modules
+      - frontend-next:/app/.next
+    depends_on:
+      - backend
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  frontend-node-modules:
+  frontend-next:
