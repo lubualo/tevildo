@@ -107,6 +107,22 @@ def test_new_limits_starting_before_the_current_version_are_refused(client, db_s
     assert _versions(db_session) == [("2025-v1", "2026-08-01", None)]
 
 
+def test_an_incomplete_arca_table_is_refused(client, db_session, scrape):
+    data = _scraped("2026-08-01")
+    data["categories"] = data["categories"][:-1]  # no K
+    scrape(data)
+    resp = client.post("/api/monotributo/categories/update")
+    assert resp.status_code == 502 and "Nothing was saved" in resp.json()["detail"]
+    assert _versions(db_session) == []
+
+
+def test_usage_names_the_start_of_a_table_not_yet_in_force(client, scrape):
+    scrape(_scraped("2099-02-01"))
+    client.post("/api/monotributo/categories/update")
+    resp = client.get("/api/monotributo/usage")
+    assert resp.status_code == 404 and "starts on 2099-02-01" in resp.json()["detail"]
+
+
 def test_parse_requires_fetch():
     with pytest.raises(ValueError):
         ARCAScraper().parse_categories()

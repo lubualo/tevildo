@@ -167,6 +167,12 @@ def test_pending_is_kept_out_of_the_audited_total():
     assert totals.pending_without_amount == 1
 
 
+def test_a_locked_invoice_without_amount_is_never_added():
+    # Only possible for data older than the lock rule; reported, not summed as zero
+    totals = window_totals(exclusion_window(date(2026, 12, 13)), [_inv("2026-11-30", "10.00"), _inv("2026-11-29", None)])
+    assert (totals.locked_total, len(totals.locked), totals.pending_without_amount) == (Decimal("10.00"), 1, 1)
+
+
 def test_empty_window_totals_are_decimal_zero():
     totals = window_totals(exclusion_window(date(2026, 12, 13)), [])
     assert totals.locked_total == Decimal(0) and totals.pending_total == Decimal(0)

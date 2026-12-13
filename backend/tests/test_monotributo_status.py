@@ -90,6 +90,12 @@ def test_table_at_picks_the_latest_start_on_or_before(on, name):
     assert table_at(TABLES, on).name == name
 
 
+def test_same_start_picks_the_version_saved_last():
+    # load_tables returns versions in creation order within the same start date
+    first, second = CategoryTable("old", date(2026, 2, 1), {}), CategoryTable("new", date(2026, 2, 1), {})
+    assert table_at([first, second], date(2026, 3, 1)).name == "new"
+
+
 def test_no_table_before_the_first_one():
     assert table_at(TABLES, date(2026, 1, 31)) is None
 
@@ -160,6 +166,20 @@ def test_twelve_months_or_more_is_not_annualized():
     assert not status.current_recategorization.annualized
 
 
+@pytest.mark.parametrize("start, applies", [
+    (date(2026, 1, 1), True),  # the whole Jan–Jun semester: annualized over 6 months
+    (date(2026, 1, 15), False),  # 6 calendar months counted, but not a full semester
+])
+def test_recategorization_needs_a_full_calendar_semester(start, applies):
+    status = build_status(date(2026, 7, 10), _profile(start=start), [_inv("2026-03-01", "300.00")], _flat_tables())
+    last = status.last_recategorization
+    assert last.applies is applies
+    if applies:
+        assert (last.months_active, last.computed_total) == (6, Decimal("600.00"))
+    else:
+        assert last.reason.startswith("No aplica: menos de un semestre")
+
+
 def test_activity_after_the_window_does_not_apply():
     status = build_status(date(2026, 7, 10), _profile(start=date(2026, 7, 1)), [], TABLES)
     assert not status.last_recategorization.applies
@@ -211,7 +231,14 @@ def test_history_is_judged_against_k_at_each_issue_date():
     peak = status.exclusion.peak
     assert (peak.issue_date, peak.limit_k, peak.breached) == ("2026-02-10", Decimal("1000.00"), True)
     assert status.exclusion.percentage == Decimal("55.00")  # today, against today's K
-    assert status.exclusion.status == "danger"  # a past breach is never hidden
+    assert status.exclusion.status == "danger"  # the breach is inside today's window
+
+
+def test_a_breach_older_than_the_window_stays_in_the_history_only():
+    tables = _flat_tables("1000.00", date(2024, 1, 1))
+    status = build_status(TODAY, _profile(start=None), [_inv("2024-03-10", "1100.00", "00002-00000001")], tables)
+    assert status.exclusion.peak.breached  # still shown, in red, as the historical peak
+    assert (status.exclusion.percentage, status.exclusion.status) == (Decimal("0.00"), "safe")
 
 
 def test_invoices_before_any_table_are_listed_as_unjudged():

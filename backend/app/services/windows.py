@@ -161,17 +161,24 @@ class WindowTotals:
     locked_total: Decimal
     pending: tuple[InvoiceAmounts, ...]
     pending_total: Decimal  # of the pending invoices that have an ARS amount
-    pending_without_amount: int
+    pending_without_amount: int  # unlocked, or locked before the lock rule required an amount
+
+
+def is_audited(inv: InvoiceAmounts) -> bool:
+    """Counts in the audited totals: locked, with an ARS amount."""
+    return inv.locked_at is not None and inv.total_ars is not None
 
 
 def window_totals(window: Window, invoices: Iterable[InvoiceAmounts]) -> WindowTotals:
     inside = [inv for inv in invoices if window.contains(inv.issue_date)]
-    locked = tuple(inv for inv in inside if inv.locked_at is not None)
-    pending = tuple(inv for inv in inside if inv.locked_at is None)
+    # The lock rule (services/invoice_rules.py) requires total_ars, so a locked
+    # row without it can only predate the rule. It can't be audited: it is
+    # reported with the invoices that have no amount, never added as zero.
+    locked = tuple(inv for inv in inside if is_audited(inv))
+    pending = tuple(inv for inv in inside if not is_audited(inv))
     return WindowTotals(
         window=window,
         locked=locked,
-        # Locked invoices always have total_ars (lock rule in services/invoice_rules.py)
         locked_total=sum((inv.total_ars for inv in locked), Decimal(0)),
         pending=pending,
         pending_total=sum((inv.total_ars for inv in pending if inv.total_ars is not None), Decimal(0)),

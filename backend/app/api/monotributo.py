@@ -13,7 +13,7 @@ from app.database import get_db
 from app.models.monotributo import MonotributoCategoryVersion, MonotributoCategoryLimit
 from app.models.settings import UserSettings
 from app.services.arca_scraper import ARCAScraper
-from app.services.monotributo_status import load_status, status_to_json
+from app.services.monotributo_status import CATEGORY_LETTERS, load_status, status_to_json
 from app.services.windows import argentina_today
 
 logger = logging.getLogger(__name__)
@@ -127,6 +127,14 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
             detail="Could not fetch category data from ARCA. Please try again later."
         )
     version_info, categories = scraped_data["version_info"], scraped_data["categories"]
+    letters = sorted(c["category_letter"] for c in categories)
+    if letters != list(CATEGORY_LETTERS):
+        # A partial table would break every check against category K: save nothing
+        logger.error("ARCA table incomplete: categories %s", letters)
+        raise HTTPException(
+            status_code=502,
+            detail="ARCA's category table came back incomplete (it needs categories A to K). Nothing was saved."
+        )
 
     current_version = (
         db.query(MonotributoCategoryVersion)
@@ -231,8 +239,16 @@ async def get_category_usage(db: Session = Depends(get_db)):
         ))
         db.commit()
 
-    status = load_status(db, argentina_today())
+    today = argentina_today()
+    status = load_status(db, today)
     if status.table is None:
+        first = db.query(MonotributoCategoryVersion).order_by(MonotributoCategoryVersion.valid_from).first()
+        if first is not None:
+            # ARCA publishes its tables ahead of time; none of the stored ones is in force yet
+            raise HTTPException(
+                status_code=404,
+                detail=f"The stored ARCA category table starts on {first.valid_from}; no table is in force on {today}."
+            )
         raise HTTPException(
             status_code=404,
             detail="No active category version found. Please update categories from ARCA."

@@ -197,8 +197,8 @@ The Annex of Ley 24.977 uses two windows. Tevildo computes both, in one place (`
 - **Locked invoices only** make up a window's total; unlocked invoices inside it are reported as **pending** (count and amount), never added.
 - **Decimal** end to end: totals, percentages and headroom; the API sends money as decimal strings.
 - **Argentina's date** (`America/Argentina/Buenos_Aires`) decides "today", not the server's UTC clock.
-- **Annualization** (art. 12, ARCA FAQ 139425): with `user_settings.activity_start_date` set and fewer than 12 months of activity, a recategorization applies only after a full calendar semester (≥ 6 months, counting the start month), and the total is annualized as total ÷ months × 12. Annualized over K stays in K (FAQ 1256010).
-- **Alerts:** only the exclusion window raises warning (≥ 70 % of K) or danger (≥ 90 %, or any past invoice whose rolling total exceeded the K of the table in force at its issue date). Being over your own category mid-semester is information for the next recategorization (projected category, headroom), never an alert.
+- **Annualization** (art. 12, ARCA FAQ 139425): with `user_settings.activity_start_date` set and fewer than 12 months of activity, a recategorization applies only after a full calendar semester (activity since that semester's January 1 / July 1), and the total is annualized as total ÷ months × 12, counting the start month whole. Annualized over K stays in K (FAQ 1256010).
+- **Alerts:** only the exclusion window raises warning (≥ 70 % of K) or danger (≥ 90 %, or an invoice inside the window whose rolling total exceeded the K of the table in force at its issue date; an older breach stays visible as the historical peak). Being over your own category mid-semester is information for the next recategorization (projected category, headroom), never an alert.
 - **Headroom** is the ARS that can still be invoiced in the window before a limit is passed (scaled by months ÷ 12 when annualized), rounded down.
 
 **Decisions and open points** (user, 2026-12-14):

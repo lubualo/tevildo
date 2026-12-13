@@ -6,13 +6,15 @@ category tables, following the Annex of Ley 24.977.
   limit of the table in force that day. This is the only figure that can
   raise a warning or danger: going over K excludes you from the regime from
   that very day (art. 21). Every locked invoice is also judged against K of
-  the table in force at its own issue date (the history peak).
+  the table in force at its own issue date (the history peak); a breach
+  inside today's window is danger, an older one stays in the peak.
 - Recategorización (art. 9): the semester windows give a projected category
   and headroom. Going over your own category's limit mid-semester is not a
   violation, only information for the next recategorization, so it never
   raises a warning.
 - Less than 12 months of activity (art. 12, ARCA FAQ 139425): once a full
-  calendar semester has passed, the income is annualized (÷ months × 12).
+  calendar semester has passed (activity since its January 1 / July 1), the
+  income is annualized (÷ months × 12, the start month counted whole).
 
 Everything is Decimal; pending (unlocked) invoices are reported next to the
 audited totals, never added to them. build_status() is pure; load_status()
@@ -40,12 +42,14 @@ from app.services.windows import (
     Windows,
     WindowTotals,
     exclusion_window,
+    is_audited,
     monotributo_windows,
     recategorization_deadline,
     window_totals,
 )
 
 MAX_CATEGORY = "K"
+CATEGORY_LETTERS = "ABCDEFGHIJK"
 WARNING_PERCENT = Decimal(70)
 DANGER_PERCENT = Decimal(90)
 FULL_PERCENT = Decimal(100)
@@ -166,9 +170,21 @@ def exclusion_level(percentage: Decimal) -> ExclusionLevel:
 
 
 def table_at(tables: Iterable[CategoryTable], on: date) -> CategoryTable | None:
-    """The table in force on `on`: the latest one that started on or before it."""
-    candidates = [t for t in tables if t.valid_from <= on]
-    return max(candidates, key=lambda t: t.valid_from) if candidates else None
+    """The table in force on `on`: the latest one that started on or before it.
+
+    `tables` come in creation order (load_tables), so of two versions with the
+    same start the one saved last wins: a later save replaced the earlier one.
+    """
+    in_force = None
+    for table in tables:
+        if table.valid_from <= on and (in_force is None or table.valid_from >= in_force.valid_from):
+            in_force = table
+    return in_force
+
+
+def last_semester_start(end: date) -> date:
+    """January 1 or July 1: the start of the calendar semester ending on `end`."""
+    return date(end.year, end.month - MONTHS_PER_SEMESTER + 1, 1)
 
 
 def months_active(start: date, end: date) -> int:
@@ -203,8 +219,8 @@ def check_exclusion(
     with_pending = percent(totals.locked_total + totals.pending_total, table.limit_k)
 
     # Art. 20 a): judged at each new income, against K of the table in force that day
-    locked = [inv for inv in invoices if inv.locked_at is not None and inv.issue_date]
-    peak, unjudged = None, []
+    locked = [inv for inv in invoices if is_audited(inv) and inv.issue_date]
+    peak, unjudged, breached_in_window = None, [], False
     for inv in locked:
         issued = date.fromisoformat(inv.issue_date)
         then = table_at(tables, issued)
@@ -215,10 +231,10 @@ def check_exclusion(
         candidate = ExclusionPeak(inv.issue_date, inv.invoice_number, rolling, then.limit_k, percent(rolling, then.limit_k))
         if peak is None or candidate.percentage > peak.percentage:
             peak = candidate
+        breached_in_window |= candidate.breached and totals.window.contains(inv.issue_date)
 
-    status = exclusion_level(percentage)
-    if peak is not None and peak.breached:
-        status = "danger"
+    # An older breach stays visible in the peak; it doesn't set today's status
+    status = "danger" if breached_in_window else exclusion_level(percentage)
     return ExclusionCheck(totals, table, percentage, with_pending, status, peak, tuple(sorted(unjudged)))
 
 
@@ -241,7 +257,7 @@ def check_recategorization(
 
     if months is not None and months <= 0:
         return result(applies=False, reason=NO_ACTIVITY)
-    if months is not None and months < MONTHS_PER_SEMESTER:
+    if start is not None and start > last_semester_start(end):
         return result(applies=False, reason=LESS_THAN_A_SEMESTER)
 
     annualized = months is not None and months < MONTHS_PER_YEAR
@@ -329,7 +345,7 @@ def load_tables(conn: Session | Connection, income_type: str) -> list[CategoryTa
             valid_from=date.fromisoformat(v.valid_from),
             limits={lim.category_letter: getattr(lim, column) for lim in limits if lim.version_id == v.id},
         )
-        for v in sorted(versions, key=lambda v: v.valid_from)
+        for v in sorted(versions, key=lambda v: (v.valid_from, v.created_at))
     ]
 
 

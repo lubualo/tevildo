@@ -16,6 +16,7 @@ from openpyxl.utils import get_column_letter
 from app.models.invoice import Invoice
 from app.services.monotributo_status import MonotributoStatus
 from app.services.report_summary import NOT_APPLICABLE, status_summary
+from app.services.windows import is_audited
 
 SUMMARY_SHEET = "Summary"
 INVOICES_SHEET = "Invoices"
@@ -145,6 +146,8 @@ class ExcelReportGenerator:
         counts: dict[str, int] = defaultdict(int)
         totals: dict[str, Decimal] = defaultdict(Decimal)
         for inv in self.invoices:
+            if not is_audited(inv):
+                continue  # listed in the Invoices sheet, but has no amount to add
             year_month = inv.issue_date[:7]  # locked invoices always have an issue date
             counts[year_month] += 1
             totals[year_month] += inv.total_ars
