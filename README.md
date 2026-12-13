@@ -29,16 +29,15 @@ It helps prevent category overruns by keeping a precise, auditable record of inv
 - Desktop-first UI, responsive by default
 
 ### Backend
-- **FastAPI (Python)**
-- Local REST API
+- **FastAPI (Python 3.14)**
+- REST API under `/api`, single-user login (argon2 + signed session cookie)
 
 ### Persistence
-- **SQLite** (local database)
-- Filesystem storage for invoice PDFs
+- **PostgreSQL 18** (Docker locally, Neon in production)
+- Invoice PDFs behind a storage interface: local filesystem (dev) or private Vercel Blob (production)
 
 ### Processing
-- PDF parsing: `pdfplumber`, `pypdf`
-- OCR (optional fallback): Tesseract
+- PDF parsing: `pdfplumber`
 - Excel generation: `openpyxl`
 - ZIP exports: standard Python libs
 
@@ -46,10 +45,13 @@ It helps prevent category overruns by keeping a precise, auditable record of inv
 
 ## 🏗️ Architecture Overview
 
-- Local-first **monolithic but modular** architecture
+- **Monolithic but modular**: one Next.js app, one FastAPI app, one database
+- Runs fully locally with Docker; deploys to free cloud hosting (Vercel + Neon + Vercel Blob) with the same code
+- The browser only talks to one origin: `/api/*` reaches FastAPI through Next.js (dev) or on the same domain (production)
 - No microservices
-- No cloud dependency
-- Parsing initially synchronous (can be moved to background tasks if needed)
+- Parsing is synchronous
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for details.
 
 Invoice lifecycle states:
 - `UPLOADED`
@@ -105,18 +107,19 @@ Computed metrics:
   - Monthly pivots
 - Accountant package
   - Excel + ZIP with PDFs grouped by month
-- Full local backup export
-  - SQLite DB + invoice files
+- Full backup export
+  - All invoice PDFs + invoice and settings data as JSON
 
 ---
 
 ## 🚫 Explicit Non-Goals
 
-- No ARCA / AFIP integration
 - No multi-user support
-- No cloud hosting (initially)
 - No mobile-first UX
-- No automated invoice issuance
+- No paid infrastructure (everything must fit free tiers)
+- No unattended invoice issuance (every invoice is confirmed by the user)
+
+Cloud hosting and ARCA integration are planned; see [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -135,27 +138,23 @@ Computed metrics:
    cd tevildo
    ```
 
-2. **Start the backend**
+2. **Create your login**
    ```bash
-   # With Make (recommended)
+   make auth-setup
+   ```
+   It asks for a password (12+ characters) and prints `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` and `SESSION_SECRET`. Paste those lines into `backend/.env` (start from `backend/.env.example`). The backend refuses to start without them.
+
+3. **Start everything**
+   ```bash
    make up
-
-   # Or with docker compose directly
-   docker compose up --build
    ```
+   This starts Postgres, applies migrations, then starts the backend and the frontend.
 
-3. **Run database migrations**
-   ```bash
-   # In a new terminal
-   make migrate
+4. **Open the app**
+   - http://localhost:3000 – sign in with the username and password from step 2
+   - On a fresh database, open **Monotributo** and click **Load categories from ARCA** once
 
-   # Or with docker compose
-   docker compose exec backend alembic upgrade head
-   ```
-
-4. **Verify it's working**
-   - Open http://localhost:8000 - should see API status
-   - Open http://localhost:8000/docs - FastAPI interactive docs
+   Coming from the SQLite version? Run `make copy-sqlite` once to move `backend/data/app.db` into Postgres (it verifies every row and PDF hash).
 
 ### Common Commands
 
@@ -165,17 +164,17 @@ make help
 ```
 
 Key commands:
-- `make up` - Start services
-- `make down` - Stop services
+- `make up` / `make down` - Start / stop all services
 - `make logs` - View logs
 - `make shell` - Open shell in backend container
 - `make migration msg="description"` - Create new migration
 - `make migrate` - Apply pending migrations
+- `make test` - Backend test suite (pytest on Postgres)
+- `make e2e` - End-to-end tests (Playwright, isolated database)
 
 ### Project Status
 
-**Phase 0 (Foundations):** ✅ Complete
-**Phase 1 (Invoice Ingestion):** 🚧 Not started
+Phases 0–5 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, and a cloud-ready backend. Next up is Phase 6 (deploy and data migration).
 
 See [ROADMAP.md](ROADMAP.md) for detailed progress.
 
@@ -185,16 +184,19 @@ See [ROADMAP.md](ROADMAP.md) for detailed progress.
 
 ```yaml
 tevildo/
-├── frontend/ # Next.js + shadcn
+├── frontend/ # Next.js + shadcn (e2e/ holds Playwright tests)
 ├── backend/
 │ ├── app/
 │ │ ├── api/ # FastAPI endpoints
 │ │ ├── models/ # ORM models
-│ │ ├── services/ # parsing, FX, reporting
-│ │ └── settings.py
-│ ├── data/
-│ │ ├── app.db # SQLite database
-│ │ └── invoices/ # Stored PDFs
-│ └── main.py # FastAPI entrypoint
+│ │ ├── services/ # parsing, storage, ARCA, exports
+│ │ ├── auth.py # Session handling
+│ │ ├── settings.py
+│ │ └── main.py # FastAPI entrypoint
+│ ├── alembic/ # Database migrations
+│ ├── scripts/ # One-shot tools (auth setup, SQLite copy, seeding)
+│ ├── tests/ # pytest suite
+│ └── data/ # Local PDF storage (gitignored)
+├── docker-compose.yml
 └── README.md
 ```

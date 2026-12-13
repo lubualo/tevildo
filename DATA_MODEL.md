@@ -1,6 +1,8 @@
 # Tevildo – Data Model & Database Design
 
-This document explains the **data model decisions**, **SQLite-specific tradeoffs**, and **auditability principles** behind Tevildo’s database.
+This document explains the **data model decisions** and **auditability principles** behind Tevildo’s database.
+
+Tevildo started on SQLite and now runs on **PostgreSQL** (Docker locally, Neon in production). The conventions below were chosen under SQLite's constraints and deliberately kept on Postgres: they are portable, readable, and changing them would mean rewriting audited history. Each section notes how the convention looks on Postgres today.
 
 It is meant to be shared with:
 - future contributors
@@ -20,7 +22,7 @@ Examples:
 - `application/json` → JSON data
 
 ### Why we store it
-In Tevildo, files (invoices) are stored **on disk**, not inside the database. We store the MIME type so that:
+In Tevildo, files (invoices) are stored **outside the database** (local filesystem in dev, private Vercel Blob in production). We store the MIME type so that:
 - the UI knows how to display or handle the file
 - the app doesn’t rely on file extensions (which can be wrong)
 - future exports or integrations know what the content actually is
@@ -60,8 +62,12 @@ Example:
 - Works cleanly with SQL functions
 
 Validation is enforced via:
-- application code
+- application code (Pydantic validates real calendar dates at the API boundary)
 - `CHECK` constraints where appropriate
+
+### On Postgres today
+- **Business dates** (`issue_date`, `fx_date`, `valid_from`, `valid_to`) stay ISO `YYYY-MM-DD` strings (`VARCHAR`). They compare and sort correctly as strings, and the stored value is exactly what the user confirmed.
+- **Timestamps** (`uploaded_at`, `locked_at`, `created_at`) are `TIMESTAMP` without time zone, always in UTC: the engine sets the connection's `timezone` to `UTC`.
 
 ---
 
@@ -79,10 +85,12 @@ We use **UUID v4 stored as TEXT**:
 - easy to generate (`uuid4()`)
 - no central ID coordination
 
-Every table uses:
+Every table uses a string primary key (`TEXT` on SQLite, `VARCHAR` on Postgres):
 ```sql
-id TEXT PRIMARY KEY
+id VARCHAR PRIMARY KEY
 ```
+
+Postgres has a native `UUID` type, but switching would rewrite every key and foreign key for no functional gain, so IDs stay strings.
 
 with the convention:
 > All IDs are UUID strings
@@ -104,6 +112,9 @@ CHECK (column IN (0,1))
 ```
 
 ORMs (SQLAlchemy) will map this cleanly to `bool` in Python.
+
+### On Postgres today
+The current schema has no boolean columns. New ones should use SQLAlchemy's `Boolean`, which is a native `BOOLEAN` on Postgres; the `0/1` convention only matters for the SQLite era.
 
 ---
 
@@ -192,7 +203,7 @@ This aligns with a **human-in-the-loop** workflow:
 
 ## 8. Migrations (industry-style)
 
-Even though Tevildo is local-first and uses SQLite, **migrations are mandatory**.
+Even though Tevildo is single-user, **migrations are mandatory**: one Alembic chain builds the dev, test and production databases (see `MIGRATIONS.md`).
 
 ### Why
 - schema evolution without breaking user data
@@ -215,7 +226,7 @@ This gives us the best of both worlds:
 
 ## 9. Design principles summary
 
-- SQLite-friendly, not SQLite-naïve
+- Portable conventions (born on SQLite, kept on Postgres)
 - Auditability > convenience
 - Snapshots over recomputation
 - Human-readable data where possible

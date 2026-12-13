@@ -4,16 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Tevildo** is a local-first personal application for tracking invoicing and income for Argentine *Monotributo* taxpayers. It helps prevent category overruns by maintaining an auditable record of invoices, exchange rates, and accumulated income.
+**Tevildo** is a personal, single-user application for tracking invoicing and income for Argentine *Monotributo* taxpayers. It helps prevent category overruns by maintaining an auditable record of invoices, exchange rates, and accumulated income.
+
+It runs fully locally with Docker, and is built to deploy to free cloud hosting (Vercel + Neon + Vercel Blob, see ROADMAP Phase 6) with the same code.
 
 **Critical Design Principle:** Auditability over automation. Every invoice preserves the exact exchange rate used, and historical data must remain immutable and explainable.
 
 ## Tech Stack
 
-- **Backend:** FastAPI (Python) + SQLite + SQLAlchemy + Alembic
-- **Frontend:** Next.js (App Router) + shadcn/ui
-- **Deployment:** Docker (backend), local-first architecture
-- **Processing:** pdfplumber, pypdf, Tesseract (OCR), openpyxl
+- **Backend:** FastAPI (Python 3.14) + PostgreSQL 18 (psycopg 3) + SQLAlchemy 2.1 + Alembic
+- **Frontend:** Next.js 16 (App Router, `proxy.ts`) + React 19 + shadcn/ui + Tailwind 4, Node 26
+- **Storage:** invoice PDFs behind a `Storage` interface: local filesystem (dev) or private Vercel Blob (prod)
+- **Processing:** pdfplumber (parsing), openpyxl (Excel), requests + BeautifulSoup (ARCA category table)
+- **Local runtime:** Docker Compose (postgres, migrate, backend, frontend)
+- **Production target:** Vercel Hobby (Next.js + FastAPI as Python functions, region `gru1`, one domain), Neon Postgres, Vercel Blob
+
+Runtime versions are capped by what production supports: Python 3.14 (Vercel's newest), Postgres 18 (Neon's default), Node 26 (`engines` in `frontend/package.json`).
 
 ## Development Commands
 
@@ -21,57 +27,88 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **First time setup:**
 ```bash
-make up          # Start services (builds Docker image)
-make migrate     # Apply database migrations
+make auth-setup  # Prompts for a password; paste the printed lines into backend/.env
+make up          # Starts postgres, runs migrations, starts backend + frontend
 ```
 
-**Verify it works:**
-- http://localhost:8000 - API health check
-- http://localhost:8000/docs - Interactive API docs
+Then open http://localhost:3000 and sign in. Use the Monotributo page's "Load categories from ARCA" button once on a fresh database.
 
-### Backend (via Docker)
+- http://localhost:3000 - the app (the only URL the browser needs)
+- http://localhost:8000/health - backend health check
+- http://localhost:8000/docs - API docs (only when `DEBUG=True`)
 
-The backend runs in Docker for environment consistency. Use the Makefile for convenience:
+### Everyday commands
 
 ```bash
-# Development workflow
 make help        # Show all available commands
-make up          # Start backend services (with build)
+make up          # Start all services (with build); migrations run first
 make down        # Stop services
 make logs        # View logs (follow mode)
 make shell       # Open bash shell in backend container
 
-# Database migrations
+# Database
 make migration msg="describe change"  # Generate new migration
 make migrate                          # Apply pending migrations
-make db-reset                         # Reset database (destructive!)
+make db-shell                         # psql into the dev database
+make db-reset                         # Drop + recreate schema, migrate (destructive!)
+make copy-sqlite                      # One-time copy of legacy backend/data/app.db into Postgres
 
-# Testing (when implemented)
-make test        # Run all tests
+# Tests
+make test                 # pytest against the tevildo_test database
+make test args="-k auth"  # extra pytest args
+make e2e                  # Playwright on an isolated stack (tevildo_e2e database)
 ```
 
-**Without Make (direct docker compose):**
+**Without Make:**
 ```bash
 docker compose up --build
-docker compose exec backend alembic upgrade head
+docker compose run --rm migrate
 docker compose exec backend alembic revision --autogenerate -m "describe change"
 docker compose exec backend pytest
 ```
 
-### Data Directory
+### Configuration (environment variables)
 
-- Backend persistent data: `./backend/data:/app/data`
-- Environment variable: `TEVILDO_DATA_DIR=/app/data`
-- SQLite database: `backend/data/app.db`
-- Invoice PDFs: `backend/data/invoices/`
+Set in `backend/.env` (gitignored, see `backend/.env.example`) or in Vercel project settings. Never commit real values.
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres URL, `postgresql+psycopg://...` (compose sets it for dev) |
+| `TEST_DATABASE_URL` | Database the pytest suite drops and recreates (compose: `tevildo_test`) |
+| `STORAGE_BACKEND` | `local` (default) or `blob` |
+| `TEVILDO_DATA_DIR` | Root for local storage (`/app/data` in Docker) |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob token (only with `STORAGE_BACKEND=blob`) |
+| `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH`, `SESSION_SECRET` | Single-user login; generate with `make auth-setup` |
+| `SESSION_TTL_HOURS` | Session lifetime, default 12 |
+| `COOKIE_SECURE` | Default `true`; only the e2e stack turns it off |
+| `DEBUG` | Dev only: reload, API docs, tracebacks. Must be off in production |
+
+The backend refuses to start if the login variables are missing or invalid.
+
+### Data locations (dev)
+
+- Postgres data: Docker volume `postgres-data` (port `127.0.0.1:5433` on the host)
+- Databases: `tevildo` (dev), `tevildo_test` (pytest), `tevildo_e2e` (Playwright)
+- Invoice PDFs (local storage): `backend/data/invoices/YYYY/MM/<uuid>.pdf`
+- `backend/data/app.db`: legacy SQLite database, only read by `make copy-sqlite`
 
 ## Architecture Essentials
+
+### Request path
+
+The browser only talks to the Next.js origin. `/api/*` is proxied to FastAPI by a Next rewrite in dev (`BACKEND_URL`), and served by the FastAPI function on the same domain in production. No CORS. The session cookie (`tevildo_session`) is httpOnly, Secure, SameSite=Lax.
+
+- `frontend/proxy.ts` only redirects to `/login` when the cookie is absent; the backend verifies it.
+- Every API route requires a session (`Depends(require_session)`) except `/`, `/health`, `POST /api/auth/login` and `POST /api/auth/logout`. `tests/test_auth.py` enforces this for every route.
+- `frontend/lib/api.ts` (`apiFetch`) sends relative requests and redirects to `/login` on 401.
 
 ### Invoice Lifecycle States
 
 1. `UPLOADED` - PDF received, no parsing yet
 2. `PARSED` - Successfully parsed by automated system
 3. `NEEDS_REVIEW` - Parsing ambiguous or missing fields, requires manual review
+
+Locking (`locked_at`) is separate from status and is irreversible.
 
 ### Data Model Critical Concepts
 
@@ -82,16 +119,18 @@ docker compose exec backend pytest
 - This ensures audit-safe historical reports that never change when regulations or FX rates change
 
 **Database Design Conventions:**
-- All IDs are UUID v4 stored as TEXT
-- Dates stored as ISO-8601 TEXT: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ`
-- Booleans stored as INTEGER (0/1) with CHECK constraints
-- SQLite foreign keys must be enabled: `PRAGMA foreign_keys = ON`
+- All IDs are UUID v4 strings (`VARCHAR`)
+- Business dates are ISO-8601 strings `YYYY-MM-DD` (`issue_date`, `fx_date`, `valid_from`)
+- Timestamps (`uploaded_at`, `locked_at`, `created_at`) are naive UTC; the engine pins the session timezone to UTC
+- Money and rates are `NUMERIC` (exact), never float in the database
 
-### Key Services (when implemented)
+### Key Services
 
-- `pdf_parser.py` - Extracts structured data from invoice PDFs (best-effort, not authoritative)
-- `fx_provider.py` - Resolves official exchange rates by date (deterministic, persisted per invoice)
-- `reporting.py` - Generates Excel summaries and ZIP packages for accountants
+- `services/pdf_parser.py` - Extracts structured data from invoice PDFs (best-effort, not authoritative); takes bytes or a path
+- `services/storage.py` - `Storage` protocol with `LocalStorage` and `BlobStorage`; write-once objects, SHA-256 verified on every read (`read_verified`)
+- `services/arca_scraper.py` - Parses ARCA's public Monotributo category table
+- `services/excel_report.py`, `services/zip_export.py` - Accountant exports
+- `app/auth.py` - Credential check (argon2), signed session cookie (itsdangerous)
 
 ### Monotributo Logic
 
@@ -101,6 +140,7 @@ docker compose exec backend pytest
 - Split into two tables:
   - `monotributo_category_version` - version metadata (name, validity period)
   - `monotributo_category_limit` - actual limits per category within a version
+- Seeding is explicit (no boot-time network calls): the UI button / `POST /api/monotributo/categories/update`, or `python -m scripts.seed_monotributo_from_arca`
 
 ## Database Migrations
 
@@ -111,48 +151,56 @@ docker compose exec backend pytest
 4. Backward compatibility preferred over rewrites
 5. Migrations must preserve audit-safety
 
-**SQLite Limitations:**
-- No `DROP COLUMN` support
-- Limited `ALTER TABLE` capabilities
-- When needed: create new table, copy data, drop old, rename new
-- Alembic scripts must handle this explicitly
+Migrations are an explicit step, never run at app start (serverless functions must not migrate on boot). Locally the one-shot `migrate` compose service runs them before the backend starts. The committed chain predates Postgres and was written for SQLite (batch operations); it runs unchanged on Postgres, and `tests/test_migrations.py` checks that head matches the models.
 
 **Workflow:**
 1. Modify SQLAlchemy models in `backend/app/models/`
-2. Generate: `alembic revision --autogenerate -m "description"`
+2. Generate: `make migration msg="description"`
 3. **Manually review** generated operations
-4. Apply: `alembic upgrade head`
-5. Commit migration file
+4. Apply: `make migrate`
+5. `make test` (includes the no-drift check), then commit the migration file
 
-## Code Structure (when implemented)
+See `MIGRATIONS.md` for details.
+
+## Code Structure
 
 ```
 tevildo/
-├── frontend/              # Next.js + shadcn/ui
+├── frontend/                 # Next.js + shadcn/ui
+│   ├── app/                  # Pages (App Router), incl. /login
+│   ├── components/           # UI components (shadcn in components/ui)
+│   ├── lib/api.ts            # apiFetch, loadJson, error helpers
+│   ├── proxy.ts              # Redirect to /login without a session cookie
+│   └── e2e/                  # Playwright specs (make e2e)
 ├── backend/
 │   ├── app/
-│   │   ├── api/          # FastAPI endpoints
-│   │   ├── models/       # SQLAlchemy ORM models
-│   │   ├── services/     # Business logic (parsing, FX, reporting)
-│   │   └── settings.py   # Configuration
-│   ├── data/
-│   │   ├── app.db       # SQLite database (gitignored)
-│   │   └── invoices/    # Stored PDFs (gitignored)
-│   └── main.py          # FastAPI entrypoint
-└── alembic/             # Database migrations
+│   │   ├── api/              # FastAPI routers (auth, invoices, monotributo, reports, settings)
+│   │   ├── models/           # SQLAlchemy ORM models
+│   │   ├── services/         # Parsing, storage, ARCA, exports
+│   │   ├── auth.py           # Session + credential logic
+│   │   ├── database.py       # Engine/session factory
+│   │   ├── settings.py       # Configuration (pydantic-settings)
+│   │   └── main.py           # FastAPI app, middleware, error handlers
+│   ├── alembic/              # Database migrations
+│   ├── scripts/              # One-shot tools (hash_password, copy_sqlite_to_postgres, seed, e2e_prepare)
+│   ├── tests/                # pytest suite (unit + integration on Postgres)
+│   └── data/                 # Local storage root (gitignored)
+└── docker-compose.yml
 ```
 
 ## Important Guidelines
 
 ### Security & Data Integrity
 - Never commit files that likely contain secrets (.env, credentials.json, app.db)
-- Validate input at system boundaries (user input, external APIs)
+- Validate input at system boundaries (user input, external APIs): Pydantic schemas with bounds, upload limits (4 MB, `%PDF-` magic bytes)
+- Errors: generic messages to clients (unhandled errors return `{"detail": "Internal server error"}`); details go to logs, never stack traces or storage paths
 - No command injection, XSS, or SQL injection vulnerabilities
 
 ### File Storage
-- Invoice PDFs stored on filesystem, **not** in database
-- `stored_file` table tracks metadata (path, SHA256, MIME type, size)
-- Enables integrity checks and deduplication
+- Invoice PDFs are stored through `get_storage()`, **not** in the database
+- `stored_file.relative_path` is the storage key (`invoices/YYYY/MM/<uuid>.pdf`), identical for local and Blob
+- `stored_file` tracks path, SHA-256, MIME type and size; reads are verified against the hash
+- Blob objects are private and only served through `GET /api/invoices/{id}/pdf`
 
 ### Audit Trail
 - `invoice_parse_attempt` table logs every parsing attempt
@@ -160,18 +208,19 @@ tevildo/
 - Enables debugging and explains why invoices were flagged for review
 
 ### Simplicity Over Complexity
-- This is a local-first, single-user application
+- Single-user application, one Postgres database, one storage bucket
 - No microservices, no event-driven infrastructure
 - No over-engineering: build only what's explicitly needed
 - Manual correctness before automation
 
 ## Explicit Non-Goals
 
-- ARCA/AFIP integration
 - Multi-user support
-- Cloud hosting (initially)
 - Mobile-first UX
-- Automated invoice issuance
+- Paid infrastructure (everything must fit free tiers)
+- Fully automated/unattended invoice issuance (every invoice is confirmed by the user)
+
+Cloud hosting (Phase 6) and ARCA integration (Phases 7-8) are planned; see `ROADMAP.md`.
 
 ## Working Agreement (applies to every task)
 

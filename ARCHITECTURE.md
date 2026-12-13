@@ -6,18 +6,19 @@ This document explains the architectural decisions behind **Tevildo** and serves
 
 ## 🧠 Design Principles
 
-1. **Local-first**
-   - All data lives on the user's machine
-   - No mandatory internet or cloud services
-
-2. **Auditability over automation**
+1. **Auditability over automation**
    - Every invoice preserves the exact exchange rate used
    - Historical data must remain immutable and explainable
 
+2. **Same code locally and in the cloud**
+   - Runs fully locally with Docker Compose
+   - Deploys to free cloud hosting without code changes; only environment variables differ
+   - Local mirrors production: same database engine (Postgres), same storage interface
+
 3. **Low operational complexity**
-   - No infrastructure management
+   - Managed free tiers, no servers to maintain
    - Minimal dependencies
-   - Easy backups
+   - Easy backups (one-click export)
 
 4. **UI-driven workflow**
    - All corrections and validations happen in the custom UI
@@ -27,62 +28,93 @@ This document explains the architectural decisions behind **Tevildo** and serves
 
 ## 🧱 Architectural Style
 
-- Modular monolith
-- Clear separation of concerns:
-  - API layer
-  - Domain models
-  - Processing services
-- Prepared for async/background processing if needed
+- Modular monolith: one Next.js app, one FastAPI app, one database
+- Clear layering: API (routers) → services (business logic) → models (ORM)
+- Stateless backend: no boot-time work, no local disk dependency in production, so it can run as serverless functions
+
+---
+
+## 🌐 Deployment Topology
+
+| | Local (`make up`) | Production (Phase 6) |
+|---|---|---|
+| Frontend | Next.js dev server in Docker (port 3000) | Vercel (Next.js) |
+| Backend | FastAPI + uvicorn in Docker (port 8000) | Vercel Python function (FastAPI), region `gru1` |
+| Database | Postgres 18 in Docker | Neon Postgres 18 |
+| PDF storage | Local filesystem (`backend/data`) | Private Vercel Blob store |
+| Migrations | One-shot `migrate` service | Explicit step before deploy |
+
+**One origin.** The browser only talks to the Next.js origin. In dev, Next rewrites `/api/*` to `BACKEND_URL`; in production the FastAPI function owns `/api` on the same domain. There is no CORS, and the session cookie is first-party.
+
+---
+
+## 🔐 Authentication (single user)
+
+- Credentials come from environment variables: `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` (argon2id), `SESSION_SECRET`
+- `POST /api/auth/login` checks them (constant-time username compare, argon2 verify, one generic error for any failure) and sets a signed session cookie: `tevildo_session`, httpOnly, Secure, SameSite=Lax, 12 h by default
+- The cookie payload carries a fingerprint of the current credentials: changing the password or secret invalidates every session
+- All data routes depend on `require_session`; a test walks the OpenAPI route list so a new unprotected route fails the suite
+- The frontend's `proxy.ts` only redirects when the cookie is absent; verification always happens in the backend
+- Prepared for TOTP (Phase 9): the payload records authentication methods (`amr: ["pwd"]`), so a second factor can be required without changing the cookie format
+- Not yet built: login rate limiting (needs shared state on serverless; planned with TOTP)
 
 ---
 
 ## 🧩 Key Modules
 
-### API Layer
-- CRUD for invoices
-- Category/version management
-- Report and export endpoints
+### API Layer (`app/api/`)
+- `auth` – login, logout, current session
+- `invoices` – upload, list, detail, update, lock, delete, PDF download
+- `monotributo` – category versions, ARCA update, usage against limits
+- `reports` – Excel summary, accountant ZIP, full backup
+- `settings` – user settings (current category, company name)
 
-### Services
-- `pdf_parser.py`
-  - Extracts structured data from invoice PDFs
-  - Best-effort parsing with manual correction fallback
+### Services (`app/services/`)
+- `pdf_parser.py` – best-effort extraction from invoice PDFs; manual review is the fallback
+- `storage.py` – `Storage` protocol with `LocalStorage` and `BlobStorage` (see below)
+- `arca_scraper.py` – parses ARCA's public Monotributo category table
+- `excel_report.py`, `zip_export.py` – exports for the accountant
 
-- `fx_provider.py`
-  - Resolves official exchange rates by date
-  - Returns deterministic values to be persisted per invoice
-
-- `reporting.py`
-  - Generates Excel summaries
-  - Builds ZIP packages for accountants and backups
+Exchange rates are entered and snapshotted per invoice; there is no automatic FX lookup yet.
 
 ---
 
 ## 🗄️ Persistence Strategy
 
 ### Database
-- SQLite
-- Chosen for:
-  - Simplicity
-  - Zero infrastructure
-  - Single-user concurrency model
+- PostgreSQL (psycopg 3), the same major version locally and on Neon
+- Chosen for: a free managed tier, serverless-friendly connections, and parity between dev and prod
+- The schema conventions (UUID strings, ISO date strings, exact `NUMERIC` money) come from the original SQLite design and are kept as is; see `DATA_MODEL.md`
+- The legacy SQLite database is migrated once with `scripts/copy_sqlite_to_postgres.py`, which copies values verbatim and verifies every row, the locked total and every PDF hash
 
-### Filesystem
-- Invoice PDFs stored outside the DB
-- Referenced by path/hash
-- Organized by year/month
+### File storage
+- Invoice PDFs are stored outside the database, behind `get_storage()`
+- The key is `stored_file.relative_path` (`invoices/YYYY/MM/<uuid>.pdf`), identical for both backends
+- Objects are write-once (never overwritten); an object is deleted only when its invoice is deleted, after the database commit
+- Every read is checked against `stored_file.sha256`; a mismatch is an error, never served
+- Blob objects are private and only reachable through the authenticated API
+
+---
+
+## 🛡️ Hardening
+
+- Uploads: max 4 MB (below Vercel's request body limit), must start with `%PDF-`
+- Write endpoints: Pydantic schemas with types, lengths, bounds and real date validation
+- Errors: one JSON shape (`{"detail": ...}`); unhandled errors return a generic 500 and are logged server-side; no stack traces or storage paths reach clients
+- Security headers on every response (`nosniff`, `Referrer-Policy`, `X-Frame-Options`) and `Cache-Control: no-store` on the API
+- API docs (`/docs`) only when `DEBUG` is on
 
 ---
 
 ## 🔄 Invoice Processing Flow
 
-1. User uploads PDF
+1. User uploads PDF (stored first, then the database row)
 2. Invoice record created (`UPLOADED`)
-3. PDF parsing executed
+3. PDF parsing executed; every attempt is logged in `invoice_parse_attempt`
 4. If successful → `PARSED`
 5. If ambiguous/missing fields → `NEEDS_REVIEW`
 6. User confirms or edits extracted data
-7. Invoice locked for reporting
+7. Invoice locked for reporting (irreversible)
 
 ---
 
@@ -93,15 +125,23 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - Calculations always reference:
   - invoice issue date
   - category table valid at that time
+- Seeding from ARCA is an explicit user action (no network calls at startup)
+
+---
+
+## 🧪 Testing
+
+- **Unit and integration (pytest, `make test`)**: services, parser, ARCA scraper (offline fixture), storage contract, auth and hardening, API flows against a real Postgres (`tevildo_test`), and a migration check that the Alembic head matches the models. Each test runs in a rolled-back transaction.
+- **End-to-end (Playwright, `make e2e`)**: login and upload → lock, on an isolated compose stack with its own database (`tevildo_e2e`), rebuilt on every run.
 
 ---
 
 ## 🚀 Future Extensions (Non-Blocking)
 
-- Background workers for heavy OCR
-- Optional cloud sync
+- Deployment and data migration to the cloud (Phase 6)
+- ARCA web-service connectivity and invoice issuance (Phases 7–8)
+- TOTP second factor and login rate limiting (Phase 9)
 - Advanced projections and simulations
-- Multi-currency support beyond USD
 
 ---
 
@@ -109,8 +149,8 @@ This document explains the architectural decisions behind **Tevildo** and serves
 
 - Microservices
 - Event-driven infrastructure
-- Direct tax authority integrations
-- Over-automation of fiscal decisions
+- Paid infrastructure
+- Over-automation of fiscal decisions (every issued invoice is confirmed by the user)
 
 ---
 
@@ -119,4 +159,3 @@ This document explains the architectural decisions behind **Tevildo** and serves
 Tevildo prioritizes correctness, clarity, and durability over scale.
 
 It is intentionally small, explicit, and controllable — a tool that helps its owner think clearly about their numbers, not hide them.
-

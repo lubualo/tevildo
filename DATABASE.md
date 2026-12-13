@@ -3,6 +3,7 @@
 This document describes the **concrete database schema** used by Tevildo.
 
 It focuses on **what exists and how it connects**, not on design rationale.
+The database is PostgreSQL 18 (Docker locally, Neon in production); the schema itself is defined by the Alembic migrations.
 For the reasoning behind these decisions, see **DATA_MODEL.md**.
 
 ---
@@ -27,7 +28,7 @@ erDiagram
 ## 2. Tables
 
 ### 2.1 `stored_file`
-Metadata for files stored on disk (PDFs are **not** stored in the DB).
+Metadata for stored PDFs (PDFs are **not** stored in the DB). The bytes live in the configured storage backend (local filesystem or private Vercel Blob); `relative_path` is the storage key, `sha256` is verified on every read.
 
 **Purpose**
 - Decouple binary storage from relational data
@@ -172,7 +173,8 @@ Audit trail of parsing attempts.
 - Index on `invoice.issue_date` for time-based reports
 - Index on `invoice.status` for workflow UI
 - Unique constraint on invoice identity fields when present
-- Foreign keys enabled (`PRAGMA foreign_keys = ON`)
+- Foreign keys enforced by Postgres (no database-level cascades; deleting an invoice removes its parse attempts through a SQLAlchemy relationship cascade)
+- `CHECK` constraints on enumerated settings (`valid_category`, `valid_income_type`)
 
 ---
 
@@ -180,7 +182,7 @@ Audit trail of parsing attempts.
 
 - **DATA_MODEL.md** – design rationale and tradeoffs
 - **ARCHITECTURE.md** – overall system architecture
-- **MIGRATIONS.md** (future) – schema evolution strategy
+- **MIGRATIONS.md** – schema evolution strategy
 
 ---
 

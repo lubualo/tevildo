@@ -205,40 +205,51 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 ---
 
-## Phase 5 – Cloud-Ready Backend (still runs locally)
+## Phase 5 – Cloud-Ready Backend (still runs locally) [COMPLETED] ✅
 
 **Goal:** Make the app deployable to free cloud hosting without losing local development.
 
 **Target stack (all free tier):** Vercel Hobby (Next.js + FastAPI as Python functions, region `gru1`, same domain), Neon Postgres (via Vercel Marketplace), Vercel Blob (PDFs, served only through the API).
 
 ### Backend
-- [ ] `DATABASE_URL` from env; SQLite `PRAGMA` listener only applies to SQLite engines
-- [ ] Verify the existing migration chain runs cleanly on Postgres (never edit committed migrations)
-- [ ] `docker-compose.yml` adds a `postgres` service (local mirrors prod)
-- [ ] Storage abstraction: `local` (filesystem, dev) and `blob` (Vercel Blob, prod); `relative_path` becomes the object key, SHA-256 kept
-- [ ] Remove boot-time work for serverless: migrations become an explicit step, category seeding becomes a one-shot script/admin endpoint
-- [ ] Drop unused Tesseract from the Docker image; remove `--reload` outside dev
+- [x] `DATABASE_URL` from env; SQLite `PRAGMA` listener only applies to SQLite engines
+- [x] Verify the existing migration chain runs cleanly on Postgres (never edit committed migrations)
+- [x] `docker-compose.yml` adds a `postgres` service (local mirrors prod)
+- [x] Storage abstraction: `local` (filesystem, dev) and `blob` (Vercel Blob, prod); `relative_path` becomes the object key, SHA-256 kept
+- [x] Remove boot-time work for serverless: migrations become an explicit step, category seeding becomes a one-shot script/admin endpoint
+- [x] Drop unused Tesseract from the Docker image; remove `--reload` outside dev
 
 ### Auth (single user)
-- [ ] Credentials from env: `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` (argon2), `SESSION_SECRET`
-- [ ] `POST /api/auth/login` / `logout`: signed `httpOnly`, `Secure`, `SameSite=Lax` session cookie
-- [ ] Every router protected except health + login
+- [x] Credentials from env: `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` (argon2), `SESSION_SECRET`
+- [x] `POST /api/auth/login` / `logout`: signed `httpOnly`, `Secure`, `SameSite=Lax` session cookie
+- [x] Every router protected except health + login
 
 ### Hardening (public internet)
-- [ ] Input validation at boundaries: upload size/MIME limits, field validation on all write endpoints
-- [ ] Consistent error responses; no stack traces or internal paths leaked
-- [ ] Frontend error states for failed requests
+- [x] Input validation at boundaries: upload size/MIME limits, field validation on all write endpoints
+- [x] Consistent error responses; no stack traces or internal paths leaked
+- [x] Frontend error states for failed requests
 
 ### Frontend
-- [ ] Replace hardcoded `http://localhost:8000` with relative `/api/...` (dev proxy via Next rewrites)
-- [ ] `/login` page + middleware redirect when unauthenticated
+- [x] Replace hardcoded `http://localhost:8000` with relative `/api/...` (dev proxy via Next rewrites)
+- [x] `/login` page + middleware redirect when unauthenticated
+
+### Tests (added in this phase)
+- [x] pytest suite (`make test`): unit + integration on a real Postgres (`tevildo_test`), transaction-per-test isolation, migration drift check; ad-hoc parser/ARCA scripts folded in
+- [x] Playwright e2e (`make e2e`): login and upload → lock on an isolated stack (`tevildo_e2e`)
+- [x] One-time SQLite → Postgres copy script with full verification (`make copy-sqlite`)
+
+### Runtime upgrades
+- [x] Python 3.14, Node 26, Postgres 18, Next.js 16.5, React 19.3 (newest versions Vercel/Neon support)
+
+### Deferred
+- Login rate limiting → Phase 9 (with TOTP)
 
 ### Docs
-- [ ] Update `CLAUDE.md`, `ARCHITECTURE.md`, `MIGRATIONS.md` (Postgres, cloud hosting, ARCA no longer non-goals)
+- [x] Update `CLAUDE.md`, `ARCHITECTURE.md`, `MIGRATIONS.md` (Postgres, cloud hosting, ARCA no longer non-goals)
 
 ### Definition of done
-- [ ] `make up` runs the full app locally on Postgres with login
-- [ ] No behavior change for existing features
+- [x] `make up` runs the full app locally on Postgres with login
+- [x] No behavior change for existing features
 
 ---
 
@@ -300,6 +311,7 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 ## Phase 9 – Go Live
 
 - [ ] TOTP second factor (`pyotp`) required before production issuance
+- [ ] Login rate limiting / lockout (needs shared state on serverless, e.g. a Postgres table)
 - [ ] Production certificate (Administrador de Certificados Digitales) linked to `wsfex` and `wsfe`
 - [ ] Web-services puntos de venta created (likely one per service)
 - [ ] First low-value real invoice issued and verified in ARCA
@@ -321,6 +333,9 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 ### Critical (Audit-Safety)
 - ~~**FX Rate Date Bug**: Currently `fx_date` defaults to current date instead of invoice issue date. This breaks the snapshot philosophy - exchange rates must reflect the rate **at the time the invoice was issued**, not when it was uploaded. Fix: Auto-set `fx_date` to `issue_date` when user doesn't provide it.~~ **FIXED 2025-12-25**: `fx_date` now automatically matches `issue_date` whenever an `fx_rate` is present. Field removed from UI (read-only display only).
+
+- **Locked invoices can be deleted**: `DELETE /api/invoices/{id}` has no lock check, so a locked (audited) invoice and its PDF can be removed. Locked invoices should be undeletable, or only voidable with an audit record. Found 2026-12-13 (Phase 5 docs review).
+- **Lock accepts incomplete invoices**: locking does not require `issue_date` / `total_ars`, so a locked invoice can be missing from usage totals. One legacy invoice is in this state. Fix: validate required fields at lock time, plus an audited correction path for already-locked rows. Found 2026-12-13.
 
 ### Nice-to-Have
 - ARCA version date parsing (currently uses fetch date as fallback)
