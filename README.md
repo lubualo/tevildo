@@ -174,7 +174,7 @@ Key commands:
 
 ### Project Status
 
-Phases 0–5 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, and a cloud-ready backend. Phase 6 puts it online on free tiers: Vercel (Next.js and FastAPI on one domain, region `gru1`), Neon Postgres and private Vercel Blob, with migrations in the deploy build and a verified one-time data copy. See [DEPLOY.md](DEPLOY.md).
+Phases 0–6 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, a cloud-ready backend, and the deployment: Tevildo runs at https://tevildo.vercel.app on free tiers (Vercel with Next.js and FastAPI on one domain in region `gru1`, Neon Postgres, private Vercel Blob), with migrations in the deploy build and the data moved by a verified one-time copy. See [DEPLOY.md](DEPLOY.md). Next up: ARCA connectivity (Phase 7).
 
 See [ROADMAP.md](ROADMAP.md) for detailed progress.
 

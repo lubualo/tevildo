@@ -57,7 +57,10 @@ def check_auth_config() -> None:
             "Generate values with: python -m scripts.hash_password"
         )
     if not settings.tevildo_password_hash.get_secret_value().startswith("$argon2"):
-        raise AuthConfigError("TEVILDO_PASSWORD_HASH must be an argon2 hash")
+        raise AuthConfigError(
+            "TEVILDO_PASSWORD_HASH must be an argon2 hash: set only the value printed by "
+            "scripts.hash_password, starting with $argon2 (not the NAME= prefix)"
+        )
     if len(settings.session_secret.get_secret_value()) < MIN_SECRET_LENGTH:
         raise AuthConfigError(f"SESSION_SECRET must be at least {MIN_SECRET_LENGTH} characters")
 

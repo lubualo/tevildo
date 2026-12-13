@@ -23,6 +23,20 @@ def normalize_postgres_url(url: str) -> str:
     return url
 
 
+def strip_pasted(value: str) -> str:
+    """
+    Drop surrounding whitespace and one pair of matching quotes.
+
+    `scripts.hash_password` prints values quoted for .env files (where the
+    quotes keep `$` literal); pasted with the quotes into a hosting dashboard,
+    the quotes would become part of the value.
+    """
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1].strip()
+    return value
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -74,6 +88,13 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             value = value.strip()
             return normalize_postgres_url(value) if value else None
+        return value
+
+    @field_validator("tevildo_username", "tevildo_password_hash", "session_secret", mode="before")
+    @classmethod
+    def _strip_pasted(cls, value: object) -> object:
+        if isinstance(value, str):
+            return strip_pasted(value) or None
         return value
 
     @property

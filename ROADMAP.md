@@ -257,21 +257,23 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 **Goal:** Tevildo online at `*.vercel.app`, with existing data moved verifiably.
 
+**Status:** ✅ Complete (2026-12-13). Live at https://tevildo.vercel.app; runbook in `DEPLOY.md`.
+
 - [x] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace (Vercel Services; Neon `sa-east-1`; separate Neon branch and Blob store for Preview)
 - [x] Secrets only in Vercel env vars
 - [x] `alembic upgrade head` against Neon in the Vercel build (`scripts/vercel_build.py`, advisory lock; a failure deploys nothing), never at function startup
-- [ ] **Before the first production deploy:** set a strong Production password (`make auth-setup`, then replace `TEVILDO_PASSWORD_HASH` for Production only)
-- [ ] **Before the data copy:** rotate the Neon `neondb_owner` password on `main` and `preview` (the preview connection string was exposed during setup on 2026-12-13; both branches share the password) and update the four `DATABASE_URL*` env vars
+- [x] Strong Production password, separate from local/preview (`make auth-setup`, `TEVILDO_PASSWORD_HASH` for Production only)
+- [x] Neon `neondb_owner` password rotated before the data copy (a connection string was exposed during setup on 2026-12-13; it was also redacted from local Claude transcripts)
 - [x] One-time migration script (`scripts/copy_data.py`): local Postgres rows → Neon, local PDFs → Blob, **re-verify every SHA-256** after upload; pre-flight requires every invoice to be complete
-- [ ] Data copied into production (`make copy-data`)
+- [x] Data copied into production (`make copy-data`, 2026-12-13): 10 invoices, 10 PDFs, ARS 41,147,180.87
 - [x] Copy rehearsed on Preview (2026-12-13): 10 invoices, 10 PDFs, ARS 41,147,180.87 all-time and rolling; dashboard, PDFs and exports checked in the browser
 - [x] Row counts and rolling totals match before/after (checked by the copy itself, and over HTTPS by `scripts/verify_deployment.py` / `make verify-prod`)
-- [ ] `make verify-prod` passes against production
+- [x] `make verify-prod` passes against production (16/16 checks)
 - [x] Excel / ZIP / backup exports work against Postgres + Blob (edge cases: no invoices, unlocked invoices, missing PDFs listed in README.txt)
 
 ### Definition of done
-- [ ] Production app shows the same invoices, totals and PDFs as local
-- [ ] Unauthenticated requests get 401 / redirect to login
+- [x] Production app shows the same invoices, totals and PDFs as local
+- [x] Unauthenticated requests get 401 / redirect to login
 
 ---
 

@@ -48,3 +48,27 @@ def test_admin_url_falls_back_to_database_url(monkeypatch, unset):
     s = _settings(database_url="postgresql+psycopg://u:p@local/db", database_url_unpooled=unset)
     assert s.database_url_unpooled is None
     assert s.admin_database_url == "postgresql+psycopg://u:p@local/db"
+
+
+HASH = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA"
+
+
+@pytest.mark.parametrize("pasted", [HASH, f"'{HASH}'", f'"{HASH}"', f"  '{HASH}' \n"])
+def test_login_values_survive_pasting_with_quotes(pasted):
+    """make auth-setup prints quoted values for .env; dashboards keep the quotes verbatim."""
+    s = _settings(database_url="postgresql+psycopg://u:p@local/db",
+                  tevildo_username=" 'lucas.bualo' ", tevildo_password_hash=pasted, session_secret="'" + "s" * 48 + "'")
+    assert s.tevildo_username == "lucas.bualo"
+    assert s.tevildo_password_hash.get_secret_value() == HASH
+    assert s.session_secret.get_secret_value() == "s" * 48
+
+
+@pytest.mark.parametrize("blank", ["", "  ", "''", '" "'])
+def test_blank_login_values_count_as_missing(blank):
+    s = _settings(database_url="postgresql+psycopg://u:p@local/db", tevildo_password_hash=blank)
+    assert s.tevildo_password_hash is None
+
+
+def test_mismatched_quotes_are_kept():
+    s = _settings(database_url="postgresql+psycopg://u:p@local/db", tevildo_password_hash=f"'{HASH}")
+    assert s.tevildo_password_hash.get_secret_value() == f"'{HASH}"

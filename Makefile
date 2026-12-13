@@ -120,9 +120,10 @@ test:
 	docker compose exec backend pytest $(args)
 
 # Check a deployment against the local data over HTTPS (asks for the password).
-# Usage: make verify-prod url=https://<deployment>.vercel.app
+# Usage: make verify-prod url=https://<deployment>.vercel.app [user=<username>]
+# (user defaults to the local TEVILDO_USERNAME)
 verify-prod:
 ifndef url
 	$(error url is required. Usage: make verify-prod url=https://<deployment>.vercel.app)
 endif
-	docker compose --profile ops run --rm ops python -m scripts.verify_deployment --url $(url)
+	docker compose --profile ops run --rm ops python -m scripts.verify_deployment --url $(url) $(if $(user),--username $(user))
