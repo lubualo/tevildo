@@ -173,6 +173,44 @@ tevildo/
 - Mobile-first UX
 - Automated invoice issuance
 
+## Working Agreement (applies to every task)
+
+### Step 0 – Model & effort
+Before any work, recommend the model and effort level that fit the task: the most capable model with high effort for architecture, migrations, ARCA/fiscal logic and security; a lighter setup for mechanical edits. Claude cannot switch its own model, so state the recommendation and wait for the user to switch (`/model`) or confirm.
+
+### Step 1 – Plan mode
+Any non-trivial task (new feature, roadmap phase, schema change, refactor) starts in plan mode:
+1. Read this file, `ROADMAP.md` and the docs relevant to the task.
+2. Explore the affected code.
+3. Present a plan covering approach, files touched, migrations, tests and UX, plus any open questions.
+4. Implement only after the plan is approved.
+
+### Engineering standards
+- **Design:** clear layering (API → services → models); business logic lives in services, not routers or components. Use small, explicit abstractions (e.g. a storage interface with local and cloud implementations) only where a second implementation exists or is planned. Favor composition and dependency injection (FastAPI `Depends`) over globals.
+- **Code quality:** type hints everywhere (Python and TypeScript `strict`), Pydantic/Zod validation at boundaries, no dead code, no magic numbers, meaningful names, small functions. Follow existing conventions before introducing new ones.
+- **Errors:** fail loudly and explicitly; consistent API error shape; never leak stack traces or internal paths to clients.
+- **Security:** secrets only via environment variables; never log credentials, tokens, certificates or private keys.
+- **Audit-safety first:** respect the snapshot philosophy and migration rules above, which override convenience.
+
+### Testing (test pyramid)
+- **Unit (most):** pytest for services and pure logic (parsing, FX, Monotributo calculations, ARCA request building). External services are mocked at the boundary.
+- **Integration (some):** API tests with FastAPI `TestClient` against a real Postgres (Docker), covering migrations, auth and storage.
+- **End-to-end (few):** Playwright for critical user flows only (login, upload → lock, issue invoice).
+- Every feature or bug fix ships with tests at the lowest level that can catch the bug. `make test` must pass before a task is considered done.
+
+### UX & UI
+- Use shadcn/ui components and Tailwind; keep a consistent, clean and calm visual language (spacing, typography, color for status only).
+- Every async action has loading, empty, success and error states, plus clear feedback (toasts or inline messages).
+- Destructive or irreversible actions (delete, lock, issue invoice to ARCA) require explicit confirmation showing exactly what will happen.
+- Forms: inline validation, sensible defaults, Argentine locale formatting (ARS, dates).
+- Accessible by default: labels, keyboard navigation, sufficient contrast.
+
+### Definition of done
+- Roadmap checkboxes updated in `ROADMAP.md`.
+- Docs updated when architecture, schema or commands change.
+- Tests pass; app runs locally via `make up`.
+- Summarize what changed, what was verified and what was not.
+
 ## Related Documentation
 
 - `README.md` - Project goals and overview
