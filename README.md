@@ -174,7 +174,7 @@ Key commands:
 
 ### Project Status
 
-Phases 0–5 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, and a cloud-ready backend. Next up is Phase 6 (deploy and data migration).
+Phases 0–5 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, and a cloud-ready backend. Phase 6 puts it online on free tiers: Vercel (Next.js and FastAPI on one domain, region `gru1`), Neon Postgres and private Vercel Blob, with migrations in the deploy build and a verified one-time data copy. See [DEPLOY.md](DEPLOY.md).
 
 See [ROADMAP.md](ROADMAP.md) for detailed progress.
 

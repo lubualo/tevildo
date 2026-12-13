@@ -4,11 +4,15 @@ FROM python:3.14.11-slim
 # Set working directory in container
 WORKDIR /app
 
-# Copy requirements first (for better Docker layer caching)
-COPY requirements.txt requirements-dev.txt ./
+# uv: the installer Vercel uses, so local and production read pyproject.toml
+# the same way (pinned to the version Vercel's build ran).
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
 
-# Install Python dependencies (dev deps included: this image is for local dev/tests only)
-RUN pip install --no-cache-dir -r requirements-dev.txt
+# Copy the dependency list first (for better Docker layer caching)
+COPY pyproject.toml ./
+
+# Install Python dependencies (dev group included: this image is for local dev/tests only)
+RUN uv pip install --system --no-cache -r pyproject.toml --group dev
 
 # Copy application code
 COPY . .

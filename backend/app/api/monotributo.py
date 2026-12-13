@@ -3,7 +3,7 @@ Monotributo API endpoints.
 """
 import logging
 from typing import List
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, timezone, date
 from decimal import Decimal
 import uuid
 
@@ -16,6 +16,7 @@ from app.models.monotributo import MonotributoCategoryVersion, MonotributoCatego
 from app.models.invoice import Invoice
 from app.models.settings import UserSettings
 from app.services.arca_scraper import ARCAScraper
+from app.services.usage import rolling_window
 
 logger = logging.getLogger(__name__)
 
@@ -274,9 +275,8 @@ async def get_category_usage(db: Session = Depends(get_db)):
         db.commit()
         db.refresh(settings)
 
-    # Calculate date range (12 months back from today)
-    today = date.today()
-    twelve_months_ago = today - timedelta(days=365)
+    # Rolling 12-month window (shared with the exports)
+    twelve_months_ago, today = rolling_window(date.today())
 
     # Query locked invoices from last 12 months
     invoices = db.query(Invoice).filter(

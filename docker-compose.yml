@@ -63,7 +63,8 @@ services:
     <<: *backend-common
     container_name: tevildo-backend
     ports:
-      - "8000:8000"
+      # Localhost only: the local login is not meant for the network
+      - "127.0.0.1:8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -92,7 +93,8 @@ services:
       - WATCHPACK_POLLING=true
       - CHOKIDAR_USEPOLLING=true
     ports:
-      - "3000:3000"
+      # Localhost only: the local login is not meant for the network
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./frontend:/app
       # Keep Linux node_modules / build cache separate from the host's
@@ -101,6 +103,33 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+  # One-shot data tools (`make copy-data`, `make copy-sqlite`). Profile-gated.
+  # Source: the local dev database and PDFs (mounted read-only). Target: only
+  # TARGET_DATABASE_URL / BLOB_READ_WRITE_TOKEN from the host, asked for by the
+  # script when unset; the local DATABASE_URL below only lets settings load.
+  ops:
+    <<: *backend-common
+    container_name: tevildo-ops
+    profiles: ["ops"]
+    environment:
+      - DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo
+      - SOURCE_DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo
+      - TEVILDO_DATA_DIR=/app/data
+      # Under `vercel env run`, the environment's direct URL is the default target
+      - TARGET_DATABASE_URL=${TARGET_DATABASE_URL:-${DATABASE_URL_UNPOOLED:-}}
+      - BLOB_READ_WRITE_TOKEN
+      # verify-prod against a protected preview (DEPLOY.md)
+      - VERCEL_AUTOMATION_BYPASS_SECRET
+    volumes:
+      - ./backend/data:/app/data:ro
+      - ./backend/app:/app/app:ro
+      - ./backend/scripts:/app/scripts:ro
+    ports: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   # ---------------------------------------------------------------------------
   # End-to-end test stack (`make e2e`). Profile-gated: not started by `make up`.

@@ -257,12 +257,17 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 **Goal:** Tevildo online at `*.vercel.app`, with existing data moved verifiably.
 
-- [ ] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace
-- [ ] Secrets only in Vercel env vars
-- [ ] `alembic upgrade head` against Neon as a manual/CI step
-- [ ] One-time migration script: SQLite rows → Neon, PDFs → Blob, **re-verify every SHA-256** after upload
-- [ ] Row counts and rolling totals match before/after
-- [ ] Excel / ZIP / backup exports work against Postgres + Blob (edge cases: no invoices, unlocked invoices, missing PDFs)
+- [x] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace (Vercel Services; Neon `sa-east-1`; separate Neon branch and Blob store for Preview)
+- [x] Secrets only in Vercel env vars
+- [x] `alembic upgrade head` against Neon in the Vercel build (`scripts/vercel_build.py`, advisory lock; a failure deploys nothing), never at function startup
+- [ ] **Before the first production deploy:** set a strong Production password (`make auth-setup`, then replace `TEVILDO_PASSWORD_HASH` for Production only)
+- [ ] **Before the data copy:** rotate the Neon `neondb_owner` password on `main` and `preview` (the preview connection string was exposed during setup on 2026-12-13; both branches share the password) and update the four `DATABASE_URL*` env vars
+- [x] One-time migration script (`scripts/copy_data.py`): local Postgres rows → Neon, local PDFs → Blob, **re-verify every SHA-256** after upload; pre-flight requires every invoice to be complete
+- [ ] Data copied into production (`make copy-data`)
+- [x] Copy rehearsed on Preview (2026-12-13): 10 invoices, 10 PDFs, ARS 41,147,180.87 all-time and rolling; dashboard, PDFs and exports checked in the browser
+- [x] Row counts and rolling totals match before/after (checked by the copy itself, and over HTTPS by `scripts/verify_deployment.py` / `make verify-prod`)
+- [ ] `make verify-prod` passes against production
+- [x] Excel / ZIP / backup exports work against Postgres + Blob (edge cases: no invoices, unlocked invoices, missing PDFs listed in README.txt)
 
 ### Definition of done
 - [ ] Production app shows the same invoices, totals and PDFs as local
@@ -336,6 +341,12 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 - ~~**Locked invoices can be deleted**: `DELETE /api/invoices/{id}` had no lock check, so a locked (audited) invoice and its PDF could be removed.~~ **FIXED 2026-12-13**: deleting a locked invoice returns 400 and the list shows no Delete for locked rows. Decision: lock is final (no void, no unlock); mistakes are prevented by the lock confirmation instead.
 - ~~**Lock accepts incomplete invoices**: locking did not require `issue_date` / `total_ars`, so a locked invoice could be missing from usage totals.~~ **FIXED 2026-12-13**: `services/invoice_rules.py` requires issue date, type, number, currency and ARS total (plus original total and FX rate for foreign currency); lock returns 422 otherwise. The UI only offers Lock when the saved invoice is complete and the form has no unsaved changes, and the confirmation dialog shows the exact values being locked. The one affected legacy invoice (`00002-00000010`, locked without ever being saved) was deleted and re-uploaded from its verified PDF.
+
+### Deployment limits (accepted, revisit when they bite)
+- **4.5 MB response cap on Vercel Functions**: the accountant ZIP and the full backup are built in memory and returned in one response (today ~0.8 MB for 10 PDFs, so roughly 50 invoices of headroom). Fix when needed: stream them, or write the archive to Blob and hand out a short-lived download.
+- **Sync Blob calls block the event loop**: `BlobStorage` uses the SDK's sync API inside `async def` routes. Harmless for one user; move to the async API or a threadpool if requests ever overlap.
+- **Backup JSON stores money as floats** (`data/invoices.json`): fine at these magnitudes, but a lossless backup should write amounts as strings.
+- **Credit notes are not tracked**: an authorized invoice that is later cancelled needs a nota de crédito in ARCA; Tevildo has no record type for it, so the user leaves such invoices out (e.g. `00002-00000003`).
 
 ### Nice-to-Have
 - ARCA version date parsing (currently uses fetch date as fallback)

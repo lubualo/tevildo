@@ -3,7 +3,7 @@ Reports API endpoints.
 
 Generates downloadable reports for accountants.
 """
-from datetime import date, timedelta
+from datetime import date
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
@@ -15,8 +15,9 @@ from app.models.stored_file import StoredFile
 from app.models.settings import UserSettings
 from app.models.monotributo import MonotributoCategoryVersion, MonotributoCategoryLimit
 from app.services.excel_report import ExcelReportGenerator
-from app.services.storage import Storage, StorageNotFound, get_storage, read_verified
-from app.services.zip_export import ZipExportGenerator
+from app.services.storage import Storage, get_storage
+from app.services.usage import rolling_window
+from app.services.zip_export import BackupExportGenerator, ZipExportGenerator
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -45,9 +46,8 @@ async def export_excel_report(db: Session = Depends(get_db)):
             updated_at=datetime.now(timezone.utc)
         )
 
-    # Calculate date range (rolling 12 months)
-    date_to = date.today()
-    date_from = date_to - timedelta(days=365)
+    # Rolling 12-month window (same as the dashboard)
+    date_from, date_to = rolling_window(date.today())
 
     # Get locked invoices in period
     invoices = db.query(Invoice).filter(
@@ -139,9 +139,8 @@ async def export_zip_with_pdfs(
             updated_at=datetime.now(timezone.utc)
         )
 
-    # Calculate date range (rolling 12 months)
-    date_to = date.today()
-    date_from = date_to - timedelta(days=365)
+    # Rolling 12-month window (same as the dashboard)
+    date_from, date_to = rolling_window(date.today())
 
     # Get locked invoices in period
     invoices = db.query(Invoice).filter(
@@ -193,101 +192,29 @@ async def export_full_backup(
 
     Includes:
     - All invoice PDFs (not just locked, not filtered by date)
-    - Excel report with all invoices
-    - Database export info
-    - README with backup details
+    - Invoice and settings data as JSON
+    - README with backup details (and any PDFs missing from storage)
     """
-    import json
-    import zipfile
-    from io import BytesIO
-
-    # Get ALL invoices (not filtered)
+    today = date.today()
     all_invoices = db.query(Invoice).order_by(Invoice.issue_date.desc()).all()
-
-    # Get user settings
     user_settings = db.query(UserSettings).first()
 
-    # Get all stored files
     stored_files = {}
     for inv in all_invoices:
         sf = db.query(StoredFile).filter(StoredFile.id == inv.stored_file_id).first()
         if sf:
             stored_files[inv.id] = sf
 
-    output = BytesIO()
+    output = BackupExportGenerator(
+        invoices=all_invoices,
+        stored_files=stored_files,
+        user_settings=user_settings,
+        storage=storage,
+        today=today,
+    ).generate()
 
-    with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as zf:
-        # Add all PDFs
-        for inv in all_invoices:
-            stored_file = stored_files.get(inv.id)
-            if not stored_file:
-                continue
-
-            try:
-                content = read_verified(storage, stored_file)
-            except StorageNotFound:
-                continue
-
-            # Organize by status and date
-            status = inv.status or "unknown"
-            issue_date = inv.issue_date or "no-date"
-            invoice_num = (inv.invoice_number or "unknown").replace("/", "-")
-
-            arcname = f"pdfs/{status}/{issue_date}_{invoice_num}.pdf"
-            zf.writestr(arcname, content)
-
-        # Add invoice data as JSON
-        invoices_data = []
-        for inv in all_invoices:
-            invoices_data.append({
-                "id": inv.id,
-                "status": inv.status,
-                "invoice_type": inv.invoice_type,
-                "invoice_number": inv.invoice_number,
-                "issue_date": inv.issue_date,
-                "client_name": inv.client_name,
-                "client_tax_id": inv.client_tax_id,
-                "currency": inv.currency,
-                "total_original": float(inv.total_original) if inv.total_original else None,
-                "total_ars": float(inv.total_ars) if inv.total_ars else None,
-                "fx_rate": float(inv.fx_rate) if inv.fx_rate else None,
-                "fx_date": inv.fx_date,
-                "locked_at": inv.locked_at.isoformat() if inv.locked_at else None,
-                "uploaded_at": inv.uploaded_at.isoformat() if inv.uploaded_at else None,
-            })
-        zf.writestr("data/invoices.json", json.dumps(invoices_data, indent=2))
-
-        # Add settings as JSON
-        if user_settings:
-            settings_data = {
-                "company_name": user_settings.company_name,
-                "current_category": user_settings.current_category,
-                "income_type": user_settings.income_type,
-            }
-            zf.writestr("data/settings.json", json.dumps(settings_data, indent=2))
-
-        # Add README
-        readme = f"""Tevildo Full Backup
-===================
-
-Backup Date: {date.today().strftime('%Y-%m-%d')}
-Total Invoices: {len(all_invoices)}
-Locked Invoices: {len([i for i in all_invoices if i.locked_at])}
-
-Contents:
-- pdfs/ - All invoice PDFs organized by status
-- data/invoices.json - Invoice data export
-- data/settings.json - User settings
-
-To restore: Import the JSON files and copy PDFs to the data directory.
-"""
-        zf.writestr("README.txt", readme)
-
-    output.seek(0)
-
-    # Generate filename
     company_slug = ((user_settings.company_name if user_settings else None) or "tevildo").lower().replace(" ", "-")
-    filename = f"{company_slug}-backup-{date.today().strftime('%Y-%m-%d')}.zip"
+    filename = f"{company_slug}-backup-{today.strftime('%Y-%m-%d')}.zip"
 
     return StreamingResponse(
         output,

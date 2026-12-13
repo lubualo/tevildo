@@ -36,15 +36,21 @@ This document explains the architectural decisions behind **Tevildo** and serves
 
 ## 🌐 Deployment Topology
 
-| | Local (`make up`) | Production (Phase 6) |
+| | Local (`make up`) | Production / Preview (Vercel Hobby) |
 |---|---|---|
-| Frontend | Next.js dev server in Docker (port 3000) | Vercel (Next.js) |
-| Backend | FastAPI + uvicorn in Docker (port 8000) | Vercel Python function (FastAPI), region `gru1` |
-| Database | Postgres 18 in Docker | Neon Postgres 18 |
-| PDF storage | Local filesystem (`backend/data`) | Private Vercel Blob store |
-| Migrations | One-shot `migrate` service | Explicit step before deploy |
+| Frontend | Next.js dev server in Docker (`127.0.0.1:3000`) | Vercel Service `frontend` (Next.js) |
+| Backend | FastAPI + uvicorn in Docker (`127.0.0.1:8000`) | Vercel Service `backend` (FastAPI as a Python function), region `gru1` |
+| Database | Postgres 18 in Docker | Neon Postgres 18, `aws-sa-east-1`: branch `main` (production) and `preview` |
+| PDF storage | Local filesystem (`backend/data`) | Private Vercel Blob stores `tevildo-pdfs` / `tevildo-pdfs-preview` |
+| Migrations | One-shot `migrate` service | The backend's Vercel build (`scripts/vercel_build.py`) |
 
-**One origin.** The browser only talks to the Next.js origin. In dev, Next rewrites `/api/*` to `BACKEND_URL`; in production the FastAPI function owns `/api` on the same domain. There is no CORS, and the session cookie is first-party.
+**One origin.** The browser only talks to one origin. In dev, Next rewrites `/api/*` to `BACKEND_URL`; on Vercel, root `vercel.json` declares both services and routes `/api/*` to the FastAPI service and everything else to Next.js, on the same domain. There is no CORS, and the session cookie is first-party.
+
+**Neon connections.** The app uses the pooled URL (`DATABASE_URL`, PgBouncer in transaction mode): no server-side prepared statements, and the session timezone is pinned with `SET TIME ZONE 'UTC'` on connect (a startup `options` parameter would be rejected by the pooler). Migrations and the data copy use the direct URL (`DATABASE_URL_UNPOOLED`), which session-level features such as advisory locks need.
+
+**Migrations on deploy.** The backend service's build hook (`[tool.vercel.scripts] build` in `backend/pyproject.toml`) runs `alembic upgrade head` against that environment's direct URL under a Postgres advisory lock, after dependencies are installed and before anything goes live. Any failure fails the build, so a deployment never runs against a schema it doesn't expect. Functions never migrate at startup.
+
+**Environments stay apart.** Preview deployments get their own Neon branch, Blob store and session secret; no preview can read or write production data. `DEPLOY.md` is the runbook (provisioning, env vars, data copy, verification).
 
 ---
 
@@ -85,7 +91,7 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 - PostgreSQL (psycopg 3), the same major version locally and on Neon
 - Chosen for: a free managed tier, serverless-friendly connections, and parity between dev and prod
 - The schema conventions (UUID strings, ISO date strings, exact `NUMERIC` money) come from the original SQLite design and are kept as is; see `DATA_MODEL.md`
-- The legacy SQLite database is migrated once with `scripts/copy_sqlite_to_postgres.py`, which copies values verbatim and verifies every row, the locked total and every PDF hash
+- Data moves between databases with `scripts/copy_data.py` (legacy SQLite → local Postgres, local → Neon + Blob): values are copied verbatim and every row, both locked totals and every PDF hash are verified before the copy commits
 
 ### File storage
 - Invoice PDFs are stored outside the database, behind `get_storage()`
@@ -138,7 +144,6 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 
 ## 🚀 Future Extensions (Non-Blocking)
 
-- Deployment and data migration to the cloud (Phase 6)
 - ARCA web-service connectivity and invoice issuance (Phases 7–8)
 - TOTP second factor and login rate limiting (Phase 9)
 - Advanced projections and simulations

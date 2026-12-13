@@ -30,7 +30,9 @@ Even though the app is single-user, migrations are mandatory: the same chain bui
 The app never migrates on startup: production runs as serverless functions, where every cold start would race to migrate. Instead:
 
 - **Locally:** the one-shot `migrate` compose service runs `alembic upgrade head`. `make up` starts it before the backend (`depends_on: service_completed_successfully`), and `make migrate` runs it on demand.
-- **Production (Phase 6):** run `alembic upgrade head` against the Neon `DATABASE_URL` as a deliberate step before deploying code that needs the new schema.
+- **On Vercel (production and preview):** the backend's build runs `scripts/vercel_build.py`, which applies `alembic upgrade head` to that environment's Neon branch over the direct URL (`DATABASE_URL_UNPOOLED`), holding a Postgres advisory lock so overlapping builds take turns. A failed migration fails the build and nothing is deployed. A merge to `main` therefore migrates production; a pushed branch migrates the preview branch.
+
+Because the new schema goes live a moment before the new code, and an instant rollback in Vercel brings back old code without undoing the schema, every migration must be **backward compatible**: the previous release must keep working against the new schema (add columns as nullable, backfill, and only drop or rename in a later release). For a risky migration, take a Neon branch of `main` first; Neon's point-in-time restore is the way back.
 
 ---
 
@@ -57,7 +59,7 @@ docker compose exec backend alembic current                                # sho
 ```
 
 ### Configuration
-- Alembic reads `DATABASE_URL` through the app settings (`alembic/env.py`), so it always targets the same database as the app.
+- Alembic reads the database through the app settings (`alembic/env.py`): `DATABASE_URL_UNPOOLED` when set (Neon's direct connection), otherwise `DATABASE_URL`. Locally only `DATABASE_URL` is set, so it targets the same database as the app.
 - Tests pass their own connection to Alembic (`config.attributes["connection"]`), so the suite migrates `tevildo_test`, never the dev database.
 
 ---
@@ -88,7 +90,9 @@ make copy-sqlite                  # backend/data/app.db -> Postgres
 make copy-sqlite args="--verify-only"
 ```
 
-`scripts/copy_sqlite_to_postgres.py` requires both sides to be at the same Alembic revision, refuses a non-empty target, copies every value verbatim in one transaction, then verifies every row, the total of locked invoices and the SHA-256 of every stored PDF.
+Moving the local data into a deployment (Neon + Blob) uses the same tool, `scripts/copy_data.py`, through `make copy-data` (see `DEPLOY.md`, "Moving the data").
+
+`scripts/copy_data.py` requires both sides to be at the same Alembic revision and refuses a non-empty target. A read-only pre-flight also requires every invoice to be complete (the lock rule) and every source PDF to match its SHA-256. It uploads PDFs write-once and re-hashes each one read back from the target, then copies every value verbatim in one transaction that commits only if every row, the all-time and rolling 12-month locked totals, and every PDF read through the target storage match.
 
 ---
 

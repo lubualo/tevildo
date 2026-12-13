@@ -1,0 +1,48 @@
+# Backend dependencies and Vercel configuration for the FastAPI service
+# (backend/ is the service root, see vercel.json).
+#
+# Single source of dependencies: Vercel installs [project].dependencies;
+# the local Docker image also installs the dev group (see Dockerfile).
+# The backend is an application, not a distributable package: there is no
+# [build-system], so installers only install these dependencies.
+
+[project]
+name = "tevildo-backend"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    # Web framework
+    "fastapi==0.168.0",
+    "uvicorn[standard]==0.56.0",
+    "pydantic-settings==2.16.4",
+    "python-multipart==0.0.34",
+    # Database
+    "sqlalchemy==2.1.10",
+    "alembic==1.20.1",
+    "psycopg[binary]==3.3.10",
+    # PDF processing
+    "pdfplumber==0.11.11",
+    # Excel generation
+    "openpyxl==3.1.5",
+    # Web scraping (ARCA category table)
+    "requests==2.34.2",
+    "beautifulsoup4==4.15.0",
+    # Utilities
+    "python-dotenv==1.2.4",
+    # File storage (prod: private Vercel Blob store)
+    "vercel-blob==0.6.4",
+    # Auth
+    "argon2-cffi==25.1.0",
+    "itsdangerous==2.2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "httpx==0.29.0",
+]
+
+[tool.vercel.scripts]
+# Runs after dependencies are installed, before the deployment goes live:
+# applies pending Alembic migrations to this environment's database.
+build = "python -m scripts.vercel_build"

@@ -1,4 +1,4 @@
-.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite auth-setup rebuild test e2e clean
+.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite copy-data verify-prod auth-setup rebuild test e2e clean
 
 # Default target - show help
 help:
@@ -18,6 +18,8 @@ help:
 	@echo "  make db-shell    - Open psql shell for database"
 	@echo "  make db-reset    - Reset database (destroy + recreate)"
 	@echo "  make copy-sqlite - One-time copy of legacy data/app.db into Postgres"
+	@echo "  make copy-data   - Copy local data + PDFs to a deployment (args=\"--dry-run\")"
+	@echo "  make verify-prod - Compare a deployment with local data (url=https://...)"
 	@echo ""
 	@echo "Auth:"
 	@echo "  make auth-setup  - Generate login credentials for backend/.env"
@@ -79,10 +81,20 @@ db-inspect:
 db-shell:
 	docker compose exec postgres psql -U tevildo -d tevildo
 
-# One-time copy of the legacy SQLite database into Postgres (refuses a non-empty target)
-# Re-check only: make copy-sqlite args="--verify-only"
+# One-time copy of the legacy SQLite database into the local Postgres
+# (refuses a non-empty target). Re-check only: make copy-sqlite args="--verify-only"
 copy-sqlite:
-	docker compose exec backend python -m scripts.copy_sqlite_to_postgres /app/data/app.db $(args)
+	docker compose exec -e TARGET_DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo backend \
+		python -m scripts.copy_data --source-url "sqlite:///file:/app/data/app.db?mode=ro&uri=true" \
+		--target-storage local --target-data-dir /app/data $(args)
+
+# Copy the local database and PDFs into a deployed environment (Neon + Blob).
+# Pre-flight only: args="--dry-run"; re-check only: args="--verify-only".
+# Target: TARGET_DATABASE_URL (or DATABASE_URL_UNPOOLED, e.g. under
+# `vercel env run`) and BLOB_READ_WRITE_TOKEN; the script asks for any that
+# are unset, hidden. See DEPLOY.md, "Moving the data".
+copy-data:
+	docker compose --profile ops run --rm ops python -m scripts.copy_data --target-storage blob $(args)
 
 # Generate login credentials (prompts for the password; paste output into backend/.env)
 auth-setup:
@@ -106,3 +118,11 @@ e2e:
 # Run tests (pass extra pytest args via args="...", e.g. args="-m network")
 test:
 	docker compose exec backend pytest $(args)
+
+# Check a deployment against the local data over HTTPS (asks for the password).
+# Usage: make verify-prod url=https://<deployment>.vercel.app
+verify-prod:
+ifndef url
+	$(error url is required. Usage: make verify-prod url=https://<deployment>.vercel.app)
+endif
+	docker compose --profile ops run --rm ops python -m scripts.verify_deployment --url $(url)
