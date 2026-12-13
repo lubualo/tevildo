@@ -13,8 +13,17 @@ ENV/
 backend/data/*
 !backend/data/.gitkeep
 
-# Backend: Environment variables
+# Backend: Environment variables (any local env file; the example is tracked)
 backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Vercel CLI (project link, pulled env files). The CLI looks for a literal
+# ".env*" line and appends one when missing, so keep it here, followed by
+# the tracked example it would otherwise hide.
+.vercel/
+.env*
+!backend/.env.example
 
 # Frontend: Dependencies and build artifacts
 frontend/node_modules/

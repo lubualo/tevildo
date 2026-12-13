@@ -1,0 +1,177 @@
+# 🚀 Tevildo – Deployment Runbook
+
+How Tevildo runs on Vercel, and the exact commands to set it up and operate it. Everything fits free tiers: Vercel Hobby, Neon Free, Vercel Blob (Hobby usage).
+
+> Commands that need your Vercel or Neon login are run by you. Secret values are always pasted at a prompt, never typed into a command line, never echoed, never committed.
+> The Vercel account also holds other projects (Panthra): every command here targets the **`tevildo`** project only.
+
+---
+
+## Topology
+
+| | Production | Preview (PR branches) | Local (`make up`) |
+|---|---|---|---|
+| App | `https://<project>.vercel.app` | `https://<project>-git-<branch>-….vercel.app` (Vercel login + app login) | http://localhost:3000 |
+| Frontend | Next.js service (`frontend/`) | same | Next dev server in Docker |
+| Backend | FastAPI service (`backend/`, `app.main:app`), region `gru1` | same | uvicorn in Docker |
+| Database | Neon project (`aws-sa-east-1`), branch `main` | Neon branch `preview` (never a copy of production data) | Postgres 18 in Docker |
+| PDFs | private Blob store `tevildo-pdfs` | private Blob store `tevildo-pdfs-preview` | `backend/data/invoices` |
+| Migrations | Vercel build of the backend service | Vercel build (preview database) | `migrate` compose service |
+
+`vercel.json` (repo root) declares the two services and routes `/api/*` to FastAPI and everything else to Next.js, on one domain. The browser never talks to another origin, and the session cookie stays first-party.
+
+### Environment variables
+
+| Variable | Production | Preview | Set by |
+|---|---|---|---|
+| `DATABASE_URL` | Neon `main`, pooled | Neon `preview`, pooled | Neon integration (prod) / you (preview) |
+| `DATABASE_URL_UNPOOLED` | Neon `main`, direct | Neon `preview`, direct | Neon integration (prod) / you (preview) |
+| `BLOB_READ_WRITE_TOKEN` | token of `tevildo-pdfs` | token of `tevildo-pdfs-preview` | Vercel, when the store is created and connected |
+| `STORAGE_BACKEND` | `blob` | `blob` | you |
+| `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` | same values in both | | you (sensitive) |
+| `SESSION_SECRET` | own value | own value (different) | you (sensitive) |
+
+`DEBUG` and `COOKIE_SECURE` are left unset (defaults: off and on). The backend refuses to start without valid login variables.
+
+---
+
+## How migrations run
+
+`backend/pyproject.toml` declares a build step for the FastAPI service:
+
+```toml
+[tool.vercel.scripts]
+build = "python -m scripts.vercel_build"
+```
+
+On every production or preview build, after dependencies are installed and before the deployment goes live, `scripts/vercel_build.py`:
+
+1. refuses to run unless `VERCEL=1`, `VERCEL_ENV` is `production` or `preview`, and `DATABASE_URL_UNPOOLED` is set (DDL never goes through the pooler);
+2. takes a Postgres advisory lock, so concurrent builds of the same environment run one after the other;
+3. runs `alembic upgrade head` in one transaction and logs `revision before -> after`;
+4. exits non-zero on any error, which fails the build: **nothing is deployed** and, Postgres DDL being transactional, no partial schema is left.
+
+Migrations never run at function startup. Consequences to keep in mind:
+
+- **Migrations must stay backward compatible** (MIGRATIONS.md rule 4): the schema is upgraded slightly before the new code goes live, and stays upgraded if a later build step fails or a deployment is rolled back.
+- **Merging to `main` migrates production.** Review a migration before merging the PR that contains it.
+- **Preview builds of unmerged branches migrate the preview database.** If an abandoned branch leaves it at an unknown revision, reset it: delete the Neon `preview` branch, create it again from an **empty** point (never from `main`, which holds production data), update the two Preview URLs if they changed, and redeploy.
+- **Rollback:** Vercel's instant rollback restores code, not schema. To restore data, use Neon's point-in-time restore, or a branch taken before a risky migration.
+
+---
+
+## One-time setup
+
+Run from the repo root (`C:\dev\tevildo`) with Vercel CLI 54 or later, logged in (`vercel login`).
+
+**Keep the account organized.** It holds more than one project (the Panthra team, and possibly more personal projects later). Tevildo lives in the personal Hobby scope `lucas-projects-74d19e52`, every resource is prefixed `tevildo`, and every command names its scope explicitly:
+
+| Resource | Name |
+|---|---|
+| Vercel project | `tevildo` |
+| Neon database (Marketplace resource) | `tevildo-db` (Neon project `rapid-mud-75163195`, Free plan) |
+| Neon branches | `main` (production), `preview` |
+| Blob stores | `tevildo-pdfs` (Production), `tevildo-pdfs-preview` (Preview) |
+
+**Every resource lives in `gru1` / São Paulo**, next to the functions. Regions cannot be changed after creation, so always pass the region explicitly (`-m region=gru1`, `--region gru1`).
+
+### 0. Plan check (done 2026-12-13)
+
+The personal scope is on **Hobby** (no trial). Services is "available in Beta on all plans"; Hobby includes 1,000,000 service-to-service requests, which Tevildo does not use (the browser reaches each service through rewrites). Neon Free and Blob's Hobby allowance cover the rest. Note that Services is still in Beta.
+
+### 1. Create and link the project (no deploy)
+
+```bash
+vercel project add tevildo --scope lucas-projects-74d19e52
+vercel link --yes --scope lucas-projects-74d19e52 --project tevildo
+```
+
+This writes `.vercel/project.json` (gitignored) so later commands target `tevildo`. In the project settings, the Root Directory must stay the repo root (where `vercel.json` lives).
+
+### 2. Neon (Production)
+
+```bash
+vercel integration add neon --name tevildo-db --plan free_v3 -m region=gru1 -m auth=false -e production --no-env-pull --scope lucas-projects-74d19e52
+```
+
+- `--plan free_v3`: Neon Free, no payment method.
+- `-m region=gru1`: São Paulo. Without it the CLI silently picks `iad1`, and the region can never be changed.
+- `-m auth=false`: no Neon Auth add-on (it is on by default and adds a `neon_auth` schema plus unrelated env vars).
+- `-e production`: Production only; Preview gets its own branch below.
+
+This sets `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED` (direct) and the `PG*` / `POSTGRES_*` variables for Production.
+
+Then, in the Neon console (Vercel dashboard → Storage → the Neon database → Open in Neon):
+
+1. Create a branch named **`preview`** from `main` **now, while `main` is still empty**.
+2. Copy its pooled connection string (host contains `-pooler`) and its direct one.
+
+Add them to Preview (each command prompts for the value):
+
+```bash
+vercel env add DATABASE_URL preview --sensitive
+vercel env add DATABASE_URL_UNPOOLED preview --sensitive
+```
+
+### 3. Blob stores
+
+```bash
+vercel blob create-store tevildo-pdfs --access private --region gru1 --environment production --yes --scope lucas-projects-74d19e52
+vercel blob create-store tevildo-pdfs-preview --access private --region gru1 --environment preview --yes --scope lucas-projects-74d19e52
+```
+
+Each store is connected to one environment with its own `BLOB_READ_WRITE_TOKEN` (encrypted env var); the token identifies its store, so Preview can never reach production PDFs. The CLI also refreshes the gitignored `.env.local` with a development OIDC token; nothing uses it.
+
+### 4. Login and app settings
+
+Use your normal password (at least 12 characters; a four-word passphrase is fine). Generate the values once:
+
+```bash
+make auth-setup
+```
+
+It prints `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` and `SESSION_SECRET`. Paste them **without the single quotes**:
+
+```bash
+vercel env add TEVILDO_USERNAME production --sensitive
+vercel env add TEVILDO_USERNAME preview --sensitive
+vercel env add TEVILDO_PASSWORD_HASH production --sensitive
+vercel env add TEVILDO_PASSWORD_HASH preview --sensitive
+vercel env add SESSION_SECRET production --sensitive
+```
+
+Preview gets its own session secret, so a preview cookie never works in production:
+
+```bash
+docker compose run --rm --no-deps backend python -c "import secrets; print(secrets.token_urlsafe(48))"
+vercel env add SESSION_SECRET preview --sensitive
+```
+
+Storage backend (not secret):
+
+```bash
+vercel env add STORAGE_BACKEND production --value blob --no-sensitive --yes
+vercel env add STORAGE_BACKEND preview --value blob --no-sensitive --yes
+```
+
+Check (names only, no values):
+
+```bash
+vercel env ls
+```
+
+### 5. Connect Git
+
+```bash
+vercel git connect
+```
+
+From then on every pushed branch gets a preview deployment and every merge to `main` deploys production.
+
+---
+
+## Verifying a deployment
+
+- **Build logs** (Vercel dashboard → Deployments → the build): Python 3.14, the `requirements.txt` install, and the migration step (`Migrating preview database <host>/<db>` then `Schema revision: … -> …` or `Schema up to date`).
+- **Signed out:** `GET /api/invoices` returns 401; opening `/` redirects to `/login`. Previews also require your Vercel login first.
+- **Signed in:** dashboard loads; PDFs open; exports download.

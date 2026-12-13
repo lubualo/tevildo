@@ -260,6 +260,7 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 - [ ] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace
 - [ ] Secrets only in Vercel env vars
 - [ ] `alembic upgrade head` against Neon as a manual/CI step
+- [ ] **Before the data copy:** rotate the Neon `neondb_owner` password on `main` and `preview` (the preview connection string was exposed during setup on 2026-12-13; both branches share the password) and update the four `DATABASE_URL*` env vars
 - [ ] One-time migration script: SQLite rows → Neon, PDFs → Blob, **re-verify every SHA-256** after upload
 - [ ] Row counts and rolling totals match before/after
 - [ ] Excel / ZIP / backup exports work against Postgres + Blob (edge cases: no invoices, unlocked invoices, missing PDFs)

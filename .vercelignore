@@ -1,0 +1,18 @@
+# Defense in depth for CLI deploys (`vercel deploy`): Git deploys only ship
+# tracked files, but the CLI uploads the working tree. Never upload invoice
+# PDFs, local databases or secrets.
+backend/data/
+**/.env
+**/.env.*
+!backend/.env.example
+.vercel/
+.claude/
+.git/
+
+# Local build and test output
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+frontend/.next/
+frontend/playwright-report/
+frontend/test-results/

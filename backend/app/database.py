@@ -26,14 +26,28 @@ def make_engine(url: str, echo: bool = False) -> Engine:
 
         return engine
 
-    return create_engine(
+    engine = create_engine(
         url,
         echo=echo,
+        # Detects connections dropped while Neon scaled to zero.
         pool_pre_ping=True,
+        # No server-side prepared statements: Neon's pooler (PgBouncer in
+        # transaction mode) may hand each transaction a different server
+        # connection. Irrelevant for performance at single-user volume.
+        connect_args={"prepare_threshold": None},
+    )
+
+    @event.listens_for(engine, "connect")
+    def _set_utc(dbapi_conn, connection_record):
         # DateTime columns are timezone-naive and hold UTC: pin the session
         # timezone so aware datetimes are always converted to UTC on write.
-        connect_args={"options": "-c timezone=UTC"},
-    )
+        # A SET (not a startup "options" parameter, which PgBouncer rejects);
+        # TimeZone is a parameter PgBouncer tracks and restores per client.
+        with dbapi_conn.cursor() as cursor:
+            cursor.execute("SET TIME ZONE 'UTC'")
+        dbapi_conn.commit()
+
+    return engine
 
 
 engine = make_engine(settings.database_url, echo=settings.debug)

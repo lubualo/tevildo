@@ -6,8 +6,21 @@ Uses pydantic-settings for type validation and defaults.
 """
 from pathlib import Path
 from typing import Literal
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Neon (and most hosts) hand out libpq-style URLs; SQLAlchemy needs the
+# driver in the scheme, and plain "postgresql://" would select psycopg2.
+_LIBPQ_SCHEMES = ("postgres://", "postgresql://")
+PSYCOPG_SCHEME = "postgresql+psycopg://"
+
+
+def normalize_postgres_url(url: str) -> str:
+    """Point libpq-style Postgres URLs at psycopg 3; leave anything else as is."""
+    for scheme in _LIBPQ_SCHEMES:
+        if url.startswith(scheme):
+            return PSYCOPG_SCHEME + url[len(scheme):]
+    return url
 
 
 class Settings(BaseSettings):
@@ -21,7 +34,13 @@ class Settings(BaseSettings):
 
     # Database configuration (required, env: DATABASE_URL)
     # Postgres via psycopg 3, e.g. postgresql+psycopg://user:pass@host:5432/db
+    # On Vercel this is Neon's pooled URL (PgBouncer, transaction mode).
     database_url: str
+
+    # Direct (unpooled) connection for migrations and the data copy
+    # (env: DATABASE_URL_UNPOOLED, set by the Neon integration). Session-level
+    # features such as advisory locks need it. Unset locally.
+    database_url_unpooled: str | None = None
 
     # File storage backend for invoice PDFs (env: STORAGE_BACKEND)
     #   local: files under tevildo_data_dir (dev, tests)
@@ -48,6 +67,19 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",  # Ignore extra env vars
     )
+
+    @field_validator("database_url", "database_url_unpooled", mode="before")
+    @classmethod
+    def _use_psycopg(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+            return normalize_postgres_url(value) if value else None
+        return value
+
+    @property
+    def admin_database_url(self) -> str:
+        """URL for schema migrations and bulk copies: direct when available."""
+        return self.database_url_unpooled or self.database_url
 
 
 # Single global instance

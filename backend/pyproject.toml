@@ -1,0 +1,8 @@
+# Vercel configuration for the FastAPI service (backend/ is the service root,
+# see vercel.json). Dependencies stay in requirements.txt, shared with the
+# Docker image used for local development and tests.
+
+[tool.vercel.scripts]
+# Runs after dependencies are installed, before the deployment goes live:
+# applies pending Alembic migrations to this environment's database.
+build = "python -m scripts.vercel_build"
