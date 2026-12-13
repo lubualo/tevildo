@@ -30,7 +30,9 @@ Even though the app is single-user, migrations are mandatory: the same chain bui
 The app never migrates on startup: production runs as serverless functions, where every cold start would race to migrate. Instead:
 
 - **Locally:** the one-shot `migrate` compose service runs `alembic upgrade head`. `make up` starts it before the backend (`depends_on: service_completed_successfully`), and `make migrate` runs it on demand.
-- **Production (Phase 6):** run `alembic upgrade head` against the Neon `DATABASE_URL` as a deliberate step before deploying code that needs the new schema.
+- **On Vercel (production and preview):** the backend's build runs `scripts/vercel_build.py`, which applies `alembic upgrade head` to that environment's Neon branch over the direct URL (`DATABASE_URL_UNPOOLED`), holding a Postgres advisory lock so overlapping builds take turns. A failed migration fails the build and nothing is deployed. A merge to `main` therefore migrates production; a pushed branch migrates the preview branch.
+
+Because the new schema goes live a moment before the new code, and an instant rollback in Vercel brings back old code without undoing the schema, every migration must be **backward compatible**: the previous release must keep working against the new schema (add columns as nullable, backfill, and only drop or rename in a later release). For a risky migration, take a Neon branch of `main` first; Neon's point-in-time restore is the way back.
 
 ---
 
@@ -57,7 +59,7 @@ docker compose exec backend alembic current                                # sho
 ```
 
 ### Configuration
-- Alembic reads `DATABASE_URL` through the app settings (`alembic/env.py`), so it always targets the same database as the app.
+- Alembic reads the database through the app settings (`alembic/env.py`): `DATABASE_URL_UNPOOLED` when set (Neon's direct connection), otherwise `DATABASE_URL`. Locally only `DATABASE_URL` is set, so it targets the same database as the app.
 - Tests pass their own connection to Alembic (`config.attributes["connection"]`), so the suite migrates `tevildo_test`, never the dev database.
 
 ---

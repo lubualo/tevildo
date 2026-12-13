@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Tevildo** is a personal, single-user application for tracking invoicing and income for Argentine *Monotributo* taxpayers. It helps prevent category overruns by maintaining an auditable record of invoices, exchange rates, and accumulated income.
 
-It runs fully locally with Docker, and is built to deploy to free cloud hosting (Vercel + Neon + Vercel Blob, see ROADMAP Phase 6) with the same code.
+It runs fully locally with Docker, and the same code deploys to free cloud hosting (Vercel + Neon + Vercel Blob); `DEPLOY.md` is the deployment runbook.
 
 **Critical Design Principle:** Auditability over automation. Every invoice preserves the exact exchange rate used, and historical data must remain immutable and explainable.
 
@@ -53,6 +53,7 @@ make db-shell                         # psql into the dev database
 make db-reset                         # Drop + recreate schema, migrate (destructive!)
 make copy-sqlite                      # One-time copy of legacy backend/data/app.db into Postgres
 make copy-data args="--dry-run"       # Pre-flight for copying local data + PDFs to a deployment (DEPLOY.md)
+make verify-prod url=https://...      # Compare a deployment with the local data over HTTPS
 
 # Tests
 make test                 # pytest against the tevildo_test database
@@ -74,11 +75,12 @@ Set in `backend/.env` (gitignored, see `backend/.env.example`) or in Vercel proj
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Postgres URL, `postgresql+psycopg://...` (compose sets it for dev) |
+| `DATABASE_URL` | Postgres URL (compose sets it for dev). On Vercel, Neon's pooled URL; `postgres://` and `postgresql://` are accepted |
+| `DATABASE_URL_UNPOOLED` | Neon's direct URL, used by migrations and the data copy (Vercel only; unset locally) |
 | `TEST_DATABASE_URL` | Database the pytest suite drops and recreates (compose: `tevildo_test`) |
 | `STORAGE_BACKEND` | `local` (default) or `blob` |
 | `TEVILDO_DATA_DIR` | Root for local storage (`/app/data` in Docker) |
-| `BLOB_READ_WRITE_TOKEN` | Vercel Blob token (only with `STORAGE_BACKEND=blob`) |
+| `BLOB_READ_WRITE_TOKEN` | Vercel Blob token of the environment's store (only with `STORAGE_BACKEND=blob`; OIDC via `VERCEL_OIDC_TOKEN` + `BLOB_STORE_ID` also works) |
 | `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH`, `SESSION_SECRET` | Single-user login; generate with `make auth-setup` |
 | `SESSION_TTL_HOURS` | Session lifetime, default 12 |
 | `COOKIE_SECURE` | Default `true`; only the e2e stack turns it off |
@@ -152,7 +154,7 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 4. Backward compatibility preferred over rewrites
 5. Migrations must preserve audit-safety
 
-Migrations are an explicit step, never run at app start (serverless functions must not migrate on boot). Locally the one-shot `migrate` compose service runs them before the backend starts. The committed chain predates Postgres and was written for SQLite (batch operations); it runs unchanged on Postgres, and `tests/test_migrations.py` checks that head matches the models.
+Migrations are an explicit step, never run at app start (serverless functions must not migrate on boot). Locally the one-shot `migrate` compose service runs them before the backend starts; on Vercel the backend's build step (`scripts/vercel_build.py`) runs them against that environment's Neon branch, and a failure aborts the deploy. Every migration must stay backward compatible with the previous release (the schema changes before the code, and a Vercel rollback doesn't undo it). The committed chain predates Postgres and was written for SQLite (batch operations); it runs unchanged on Postgres, and `tests/test_migrations.py` checks that head matches the models.
 
 **Workflow:**
 1. Modify SQLAlchemy models in `backend/app/models/`
@@ -221,7 +223,7 @@ tevildo/
 - Paid infrastructure (everything must fit free tiers)
 - Fully automated/unattended invoice issuance (every invoice is confirmed by the user)
 
-Cloud hosting (Phase 6) and ARCA integration (Phases 7-8) are planned; see `ROADMAP.md`.
+ARCA integration (Phases 7-8) is planned; see `ROADMAP.md`.
 
 ## Working Agreement (applies to every task)
 
@@ -270,4 +272,5 @@ Any non-trivial task (new feature, roadmap phase, schema change, refactor) start
 - `DATABASE.md` - Concrete schema specification
 - `DATA_MODEL.md` - Database design rationale and SQLite tradeoffs
 - `MIGRATIONS.md` - Migration strategy and Docker usage
+- `DEPLOY.md` - Deployment runbook: Vercel/Neon/Blob setup, env vars, data copy, verification
 - `ROADMAP.md` - Phase-by-phase implementation plan

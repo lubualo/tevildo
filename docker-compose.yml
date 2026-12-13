@@ -119,6 +119,8 @@ services:
       # Under `vercel env run`, the environment's direct URL is the default target
       - TARGET_DATABASE_URL=${TARGET_DATABASE_URL:-${DATABASE_URL_UNPOOLED:-}}
       - BLOB_READ_WRITE_TOKEN
+      # verify-prod against a protected preview (DEPLOY.md)
+      - VERCEL_AUTOMATION_BYPASS_SECRET
     volumes:
       - ./backend/data:/app/data:ro
       - ./backend/app:/app/app:ro

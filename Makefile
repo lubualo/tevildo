@@ -1,4 +1,4 @@
-.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite copy-data auth-setup rebuild test e2e clean
+.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite copy-data verify-prod auth-setup rebuild test e2e clean
 
 # Default target - show help
 help:
@@ -19,6 +19,7 @@ help:
 	@echo "  make db-reset    - Reset database (destroy + recreate)"
 	@echo "  make copy-sqlite - One-time copy of legacy data/app.db into Postgres"
 	@echo "  make copy-data   - Copy local data + PDFs to a deployment (args=\"--dry-run\")"
+	@echo "  make verify-prod - Compare a deployment with local data (url=https://...)"
 	@echo ""
 	@echo "Auth:"
 	@echo "  make auth-setup  - Generate login credentials for backend/.env"
@@ -117,3 +118,11 @@ e2e:
 # Run tests (pass extra pytest args via args="...", e.g. args="-m network")
 test:
 	docker compose exec backend pytest $(args)
+
+# Check a deployment against the local data over HTTPS (asks for the password).
+# Usage: make verify-prod url=https://<deployment>.vercel.app
+verify-prod:
+ifndef url
+	$(error url is required. Usage: make verify-prod url=https://<deployment>.vercel.app)
+endif
+	docker compose --profile ops run --rm ops python -m scripts.verify_deployment --url $(url)

@@ -237,3 +237,20 @@ Rehearse on preview first (reset it, copy, check in the browser, reset it again)
 - **Build logs** (Vercel dashboard → Deployments → the build): Python 3.14, "Installing required dependencies from pyproject.toml" (the full list, alembic included), and the migration step (`Migrating preview database <host>/<db>` then `Schema revision: … -> …` or `Schema up to date`).
 - **Signed out:** `GET /api/invoices` returns 401; opening `/` redirects to `/login`. Previews also require your Vercel login first, so check them in the browser (`vercel curl`, which bypasses that login, printed nothing on Windows with CLI 54.14.2).
 - **Signed in:** dashboard loads; PDFs open; exports download.
+
+### Against the local data: `make verify-prod`
+
+After the data copy, compare the deployment with the local database over HTTPS:
+
+```bash
+make verify-prod url=https://<production-domain>
+```
+
+It asks for the deployment's password (hidden) and checks:
+- **signed out:** API routes answer 401 and `/`, `/invoices`, `/settings` redirect to `/login`;
+- **signed in:** the same invoices with identical fields (amounts, FX snapshot, lock timestamps), every PDF downloaded and matched against its SHA-256, the rolling 12-month total and count, the current category table, and the Excel, accountant ZIP and backup exports (same PDFs, none listed as missing);
+- **after logout:** the session no longer works.
+
+It exits non-zero on any difference. The usage endpoint (which creates the settings row) is only called once the invoices match, so running it too early can't block the copy.
+
+Production's domain isn't behind Vercel's login (Standard Protection covers previews and deployment URLs only), so it works there directly. Previews are: to check one, enable "Protection Bypass for Automation" in the project settings and export the secret as `VERCEL_AUTOMATION_BYPASS_SECRET` before running it; the script sends it as the `x-vercel-protection-bypass` header.
