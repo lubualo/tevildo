@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { type UsageResponse } from "@/lib/schemas/usage";
+import { apiFetch } from "@/lib/api";
 
 export default function DashboardPage() {
   const [data, setData] = useState<UsageResponse | null>(null);
@@ -22,7 +23,7 @@ export default function DashboardPage() {
   const fetchUsage = async () => {
     try {
       setLoading(true);
-      const response = await fetch("http://localhost:8000/api/monotributo/usage");
+      const response = await apiFetch("/api/monotributo/usage");
       if (!response.ok) {
         throw new Error("Failed to fetch usage data");
       }
@@ -89,7 +90,7 @@ export default function DashboardPage() {
 
   const handleCategoryClick = async (category: string) => {
     try {
-      await fetch("http://localhost:8000/api/settings", {
+      await apiFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ current_category: category }),

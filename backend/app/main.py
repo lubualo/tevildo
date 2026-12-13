@@ -5,11 +5,15 @@ Minimal setup for Phase 0 - just health check endpoint.
 """
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.settings import settings
-from app.api import invoices, monotributo, settings as settings_api, reports
+from app.auth import check_auth_config, require_session
+from app.api import auth, invoices, monotributo, settings as settings_api, reports
+
+# Refuse to start without valid auth configuration (fail fast on cold start).
+check_auth_config()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -36,10 +40,14 @@ async def lifespan(app: FastAPI):
 
 
 # Create FastAPI app with lifespan
+# Interactive API docs only in dev: the deployed app is on the public internet.
 app = FastAPI(
     title=settings.app_name,
     debug=settings.debug,
     lifespan=lifespan,
+    docs_url="/docs" if settings.debug else None,
+    redoc_url="/redoc" if settings.debug else None,
+    openapi_url="/openapi.json" if settings.debug else None,
 )
 
 # Configure CORS
@@ -53,11 +61,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register API routers
-app.include_router(invoices.router)
-app.include_router(monotributo.router)
-app.include_router(settings_api.router)
-app.include_router(reports.router)
+# Register API routers. Everything except health and login/logout requires
+# a valid session (tests/test_auth.py enforces this for every route).
+app.include_router(auth.router)
+
+protected = [Depends(require_session)]
+app.include_router(invoices.router, dependencies=protected)
+app.include_router(monotributo.router, dependencies=protected)
+app.include_router(settings_api.router, dependencies=protected)
+app.include_router(reports.router, dependencies=protected)
 
 @app.get("/")
 async def root():

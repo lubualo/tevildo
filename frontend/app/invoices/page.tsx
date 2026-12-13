@@ -24,6 +24,7 @@ AlertDialogTitle,
 AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { type Invoice } from "@/lib/schemas/invoice";
+import { apiFetch } from "@/lib/api";
 
 interface InvoiceListResponse {
 invoices: Invoice[];
@@ -41,7 +42,7 @@ const router = useRouter();
 const fetchInvoices = async () => {
     try {
     setLoading(true);
-    const response = await fetch("http://localhost:8000/api/invoices");
+    const response = await apiFetch("/api/invoices");
     if (!response.ok) {
         throw new Error("Failed to fetch invoices");
     }
@@ -60,7 +61,7 @@ useEffect(() => {
 
 const handleDelete = async (invoiceId: string) => {
     try {
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}`, {
+    const response = await apiFetch(`/api/invoices/${invoiceId}`, {
         method: "DELETE",
     });
 

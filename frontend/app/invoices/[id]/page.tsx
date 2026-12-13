@@ -30,6 +30,7 @@ import {
   type Invoice,
   type ParsedDataAttempt
 } from "@/lib/schemas/invoice";
+import { apiFetch } from "@/lib/api";
 
 export default function InvoiceDetailPage() {
 const params = useParams();
@@ -124,7 +125,7 @@ useEffect(() => {
     const fetchInvoice = async () => {
     try {
         setLoading(true);
-        const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}`);
+        const response = await apiFetch(`/api/invoices/${invoiceId}`);
 
         if (!response.ok) {
         throw new Error("Failed to fetch invoice");
@@ -163,7 +164,7 @@ const fetchParseAttempts = async () => {
     if (!invoiceId) return;
 
     try {
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}/parse-attempts`);
+    const response = await apiFetch(`/api/invoices/${invoiceId}/parse-attempts`);
 
     if (response.ok) {
         const attempts = await response.json();
@@ -202,7 +203,7 @@ const onSubmit = async (data: InvoiceFormData) => {
     if (data.fx_source) updatePayload.fx_source = data.fx_source;
     if (data.notes) updatePayload.notes = data.notes;
 
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}`, {
+    const response = await apiFetch(`/api/invoices/${invoiceId}`, {
         method: "PUT",
         headers: {
         "Content-Type": "application/json",
@@ -235,7 +236,7 @@ const handleLock = async () => {
     setSaving(true);
     setError(null);
 
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}/lock`, {
+    const response = await apiFetch(`/api/invoices/${invoiceId}/lock`, {
         method: "POST",
     });
 
@@ -418,7 +419,7 @@ return (
         </CardHeader>
         <CardContent>
             <iframe
-            src={`http://localhost:8000/api/invoices/${invoiceId}/pdf`}
+            src={`/api/invoices/${invoiceId}/pdf`}
             className="w-full h-[800px] border rounded"
             title="Invoice PDF"
             />

@@ -3,6 +3,11 @@ x-backend-common: &backend-common
     context: ./backend
     dockerfile: Dockerfile
   image: tevildo-backend:dev
+  # Auth credentials (TEVILDO_USERNAME, TEVILDO_PASSWORD_HASH, SESSION_SECRET)
+  # live in backend/.env (gitignored); generate them with `make auth-setup`.
+  env_file:
+    - path: ./backend/.env
+      required: false
   environment:
     # Local-only credentials (prod uses Neon via Vercel env vars)
     - DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo

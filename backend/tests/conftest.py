@@ -24,6 +24,16 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["TEVILDO_DATA_DIR"] = tempfile.mkdtemp(prefix="tevildo-test-data-")
 os.environ["DEBUG"] = "False"
 
+# Test credentials (never used outside tests)
+TEST_USERNAME = "tester"
+TEST_PASSWORD = "correct horse battery staple"
+from argon2 import PasswordHasher  # noqa: E402
+
+os.environ["TEVILDO_USERNAME"] = TEST_USERNAME
+os.environ["TEVILDO_PASSWORD_HASH"] = PasswordHasher().hash(TEST_PASSWORD)
+os.environ["SESSION_SECRET"] = "test-secret-" + "x" * 40
+os.environ["COOKIE_SECURE"] = "True"
+
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -74,16 +84,27 @@ def db_session(migrated_engine):
 
 
 @pytest.fixture
-def client(db_session):
+def anon_client(db_session):
+    """Unauthenticated client (https base URL so Secure cookies round-trip)."""
     def _override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
     try:
         # Not used as a context manager: lifespan (startup work) is not run.
-        yield TestClient(app)
+        yield TestClient(app, base_url="https://testserver")
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(anon_client):
+    """Client logged in through the real login endpoint."""
+    resp = anon_client.post(
+        "/api/auth/login", json={"username": TEST_USERNAME, "password": TEST_PASSWORD}
+    )
+    assert resp.status_code == 200, resp.text
+    return anon_client
 
 
 @pytest.fixture

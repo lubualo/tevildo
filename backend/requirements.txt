@@ -25,3 +25,7 @@ python-dotenv==1.0.1
 
 # File storage (prod: private Vercel Blob store)
 vercel-blob==0.6.4
+
+# Auth
+argon2-cffi==25.1.0
+itsdangerous==2.2.0

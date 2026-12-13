@@ -1,7 +1,16 @@
 import type { NextConfig } from "next";
 
+// In dev, /api/* is proxied to the FastAPI backend so the browser only ever
+// talks to one origin (session cookie is same-origin, no CORS).
+// On Vercel, FastAPI serves /api on the same domain and BACKEND_URL is unset.
+const backendUrl =
+  process.env.BACKEND_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : undefined);
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  async rewrites() {
+    if (!backendUrl) return [];
+    return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];
+  },
 };
 
 export default nextConfig;

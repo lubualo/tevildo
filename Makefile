@@ -1,4 +1,4 @@
-.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite rebuild test clean
+.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite auth-setup rebuild test clean
 
 # Default target - show help
 help:
@@ -18,6 +18,9 @@ help:
 	@echo "  make db-shell    - Open psql shell for database"
 	@echo "  make db-reset    - Reset database (destroy + recreate)"
 	@echo "  make copy-sqlite - One-time copy of legacy data/app.db into Postgres"
+	@echo ""
+	@echo "Auth:"
+	@echo "  make auth-setup  - Generate login credentials for backend/.env"
 	@echo ""
 	@echo "Maintenance:"
 	@echo "  make clean       - Remove containers, volumes, and build cache"
@@ -79,6 +82,10 @@ db-shell:
 # Re-check only: make copy-sqlite args="--verify-only"
 copy-sqlite:
 	docker compose exec backend python -m scripts.copy_sqlite_to_postgres /app/data/app.db $(args)
+
+# Generate login credentials (prompts for the password; paste output into backend/.env)
+auth-setup:
+	docker compose run --rm --no-deps backend python -m scripts.hash_password
 
 # Force rebuild without cache
 rebuild:

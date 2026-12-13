@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { type CurrentCategoriesResponse } from "@/lib/schemas/monotributo";
+import { apiFetch } from "@/lib/api";
 
 export default function MonotributoPage() {
   const [data, setData] = useState<CurrentCategoriesResponse | null>(null);
@@ -23,7 +24,7 @@ export default function MonotributoPage() {
   const fetchCategories = async () => {
     try {
       setLoading(true);
-      const response = await fetch("http://localhost:8000/api/monotributo/categories/current");
+      const response = await apiFetch("/api/monotributo/categories/current");
       if (!response.ok) {
         throw new Error("Failed to fetch category data");
       }
@@ -46,7 +47,7 @@ export default function MonotributoPage() {
       setUpdateMessage(null);
       setError(null);
 
-      const response = await fetch("http://localhost:8000/api/monotributo/categories/update", {
+      const response = await apiFetch("/api/monotributo/categories/update", {
         method: "POST",
       });
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { apiFetch } from "@/lib/api";
 
 export default function UploadPage() {
   const [uploading, setUploading] = useState(false);
@@ -26,7 +27,7 @@ export default function UploadPage() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const response = await fetch("http://localhost:8000/api/invoices/upload", {
+      const response = await apiFetch("/api/invoices/upload", {
         method: "POST",
         body: formData,
       });

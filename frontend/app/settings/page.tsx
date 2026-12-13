@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { type UserSettings } from "@/lib/schemas/settings";
+import { apiFetch } from "@/lib/api";
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<UserSettings | null>(null);
@@ -22,7 +23,7 @@ export default function SettingsPage() {
     const fetchSettings = async () => {
       try {
         setLoading(true);
-        const response = await fetch("http://localhost:8000/api/settings");
+        const response = await apiFetch("/api/settings");
         if (!response.ok) {
           throw new Error("Failed to fetch settings");
         }
@@ -46,7 +47,7 @@ export default function SettingsPage() {
       setError(null);
       setSuccessMessage(null);
 
-      const response = await fetch("http://localhost:8000/api/settings", {
+      const response = await apiFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -204,7 +205,7 @@ export default function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full justify-start"
-                  onClick={() => window.open("http://localhost:8000/api/reports/excel", "_blank")}
+                  onClick={() => window.open("/api/reports/excel", "_blank")}
                 >
                   Download Excel Report
                 </Button>
@@ -217,7 +218,7 @@ export default function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full justify-start"
-                  onClick={() => window.open("http://localhost:8000/api/reports/zip", "_blank")}
+                  onClick={() => window.open("/api/reports/zip", "_blank")}
                 >
                   Download ZIP with PDFs
                 </Button>
@@ -230,7 +231,7 @@ export default function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full justify-start"
-                  onClick={() => window.open("http://localhost:8000/api/reports/backup", "_blank")}
+                  onClick={() => window.open("/api/reports/backup", "_blank")}
                 >
                   Download Full Backup
                 </Button>
