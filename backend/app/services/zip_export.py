@@ -6,14 +6,13 @@ Creates ZIP archives with invoice PDFs grouped by month.
 import zipfile
 from datetime import date, timedelta
 from io import BytesIO
-from pathlib import Path
 from typing import List
 
 from app.models.invoice import Invoice
 from app.models.stored_file import StoredFile
 from app.models.settings import UserSettings
 from app.services.excel_report import ExcelReportGenerator
-from app.settings import settings as app_settings
+from app.services.storage import Storage, StorageNotFound, read_verified
 
 
 class ZipExportGenerator:
@@ -26,9 +25,11 @@ class ZipExportGenerator:
         user_settings: UserSettings,
         date_from: date,
         date_to: date,
+        storage: Storage,
         category_info: dict = None,
         include_excel: bool = True,
     ):
+        self.storage = storage
         self.invoices = invoices
         self.stored_files = stored_files
         self.user_settings = user_settings
@@ -61,9 +62,11 @@ class ZipExportGenerator:
                     if not stored_file:
                         continue
 
-                    # Get physical file path
-                    file_path = app_settings.tevildo_data_dir / stored_file.relative_path
-                    if not file_path.exists():
+                    # Read from storage (verified against SHA-256; a
+                    # mismatch aborts the export rather than ship a bad PDF)
+                    try:
+                        content = read_verified(self.storage, stored_file)
+                    except StorageNotFound:
                         continue
 
                     # Create meaningful filename
@@ -74,7 +77,7 @@ class ZipExportGenerator:
 
                     # Add to ZIP
                     arcname = f"{folder}/{filename}"
-                    zf.write(file_path, arcname)
+                    zf.writestr(arcname, content)
 
             # Add Excel report if requested
             if self.include_excel:

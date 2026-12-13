@@ -7,7 +7,8 @@ This is a "best effort" parser - it won't be perfect, but helps reduce manual en
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Dict, Any
+from io import BytesIO
+from typing import Optional, Dict, Any, Union
 from decimal import Decimal
 
 import pdfplumber
@@ -20,14 +21,14 @@ class InvoiceParser:
     Designed for Argentine ARCA invoices (Types A, B, C, E).
     """
 
-    def __init__(self, pdf_path: Path):
+    def __init__(self, pdf: Union[Path, bytes]):
         """
-        Initialize parser with PDF file path.
+        Initialize parser with a PDF file path or the PDF bytes.
 
         Args:
-            pdf_path: Path to the PDF file to parse
+            pdf: Path to the PDF file, or its raw bytes (from storage)
         """
-        self.pdf_path = pdf_path
+        self.pdf_source = BytesIO(pdf) if isinstance(pdf, (bytes, bytearray)) else pdf
         self.text = None
         self.confidence = {}  # Track confidence per field
 
@@ -39,7 +40,7 @@ class InvoiceParser:
             Dictionary with extracted fields and metadata
         """
         # Extract text from PDF
-        with pdfplumber.open(self.pdf_path) as pdf:
+        with pdfplumber.open(self.pdf_source) as pdf:
             # Most invoices are single page, but handle multiple pages
             self.text = "\n".join([page.extract_text() for page in pdf.pages])
 

@@ -2,16 +2,16 @@
 
 This document defines **how schema changes are made safely** in Tevildo.
 
-Even though the app is local-first and single-user, migrations are mandatory.
+Even though the app is single-user, migrations are mandatory: the same chain builds the local database, the test databases and production (Neon).
 
 ---
 
 ## Tooling
 
-- **SQLAlchemy** – ORM & metadata
+- **SQLAlchemy 2.1** – ORM & metadata
 - **Alembic** – schema migrations
-- **SQLite** – execution target
-- **Docker** – the standard way to run the backend consistently
+- **PostgreSQL 18** – execution target (Docker locally, Neon in production), driver psycopg 3
+- **Docker Compose** – the standard way to run migrations consistently
 
 ---
 
@@ -25,45 +25,40 @@ Even though the app is local-first and single-user, migrations are mandatory.
 
 ---
 
-## Migration Workflow
+## Migrations are an explicit step
 
-1. Modify SQLAlchemy models
-2. Generate migration:
-   ```bash
-   alembic revision --autogenerate -m "describe change"
-   ```
-3. Review generated operations **manually**
-4. Fix unsafe operations (SQLite limitations)
-5. Apply locally:
-   ```bash
-   alembic upgrade head
-   ```
-6. Commit migration file
+The app never migrates on startup: production runs as serverless functions, where every cold start would race to migrate. Instead:
+
+- **Locally:** the one-shot `migrate` compose service runs `alembic upgrade head`. `make up` starts it before the backend (`depends_on: service_completed_successfully`), and `make migrate` runs it on demand.
+- **Production (Phase 6):** run `alembic upgrade head` against the Neon `DATABASE_URL` as a deliberate step before deploying code that needs the new schema.
 
 ---
 
-## Running Alembic with Docker (Recommended)
+## Migration Workflow
 
-Tevildo runs the backend in Docker; migrations should be run the same way.
+1. Modify SQLAlchemy models in `backend/app/models/`
+2. Generate the migration:
+   ```bash
+   make migration msg="describe change"
+   ```
+3. Review generated operations **manually** (autogenerate misses renames, server defaults and data moves)
+4. Apply locally:
+   ```bash
+   make migrate
+   ```
+5. Run `make test`. `tests/test_migrations.py` applies the whole chain to an empty database and fails if the result differs from the models (no drift).
+6. Commit the migration file
 
-Typical approaches:
-
-### Option A: `docker compose exec` (most common)
+### Without Make
 ```bash
-docker compose exec backend alembic upgrade head
+docker compose run --rm migrate                                            # upgrade head
+docker compose exec backend alembic revision --autogenerate -m "describe change"
+docker compose exec backend alembic current                                # show revision
 ```
 
-### Option B: one-off container
-```bash
-docker compose run --rm backend alembic upgrade head
-```
-
-### Environment consistency
-- The container should set:
-  - `TEVILDO_DATA_DIR=/app/data`
-- The compose file should bind-mount:
-  - `./backend/data:/app/data`
-so Alembic and the app point at the **same SQLite file**.
+### Configuration
+- Alembic reads `DATABASE_URL` through the app settings (`alembic/env.py`), so it always targets the same database as the app.
+- Tests pass their own connection to Alembic (`config.attributes["connection"]`), so the suite migrates `tevildo_test`, never the dev database.
 
 ---
 
@@ -78,20 +73,22 @@ Migration files are immutable history.
 
 ---
 
-## SQLite-Specific Guidelines
+## History: SQLite-era migrations
 
-SQLite limitations require care:
+The chain up to `ab6d185db69d` was written while Tevildo ran on SQLite and uses Alembic batch operations (copy-and-rename table rebuilds). Batch mode emits plain `ALTER TABLE` on Postgres, so these revisions run unchanged there; they stay as they are (rule 2).
 
-- No `DROP COLUMN`
-- Limited `ALTER TABLE`
+New migrations target Postgres only. Postgres supports `DROP COLUMN` and most `ALTER TABLE` forms directly; there is no need for batch mode.
 
-**Strategy when needed:**
-- Create new table
-- Copy data
-- Drop old table
-- Rename new table
+### Moving legacy data
 
-Alembic scripts must handle this explicitly.
+A database created by the SQLite version is moved with a one-time copy, not a migration:
+
+```bash
+make copy-sqlite                  # backend/data/app.db -> Postgres
+make copy-sqlite args="--verify-only"
+```
+
+`scripts/copy_sqlite_to_postgres.py` requires both sides to be at the same Alembic revision, refuses a non-empty target, copies every value verbatim in one transaction, then verifies every row, the total of locked invoices and the SHA-256 of every stored PDF.
 
 ---
 
@@ -102,12 +99,13 @@ Alembic scripts must handle this explicitly.
   - explicit comment
   - migration doc note
   - ideally a safe fallback path
+- On Neon, take a branch (instant copy) before running a risky migration in production
 
 ---
 
 ## Version Control
 
-- Migrations live in the repository
+- Migrations live in the repository (`backend/alembic/versions/`)
 - The database schema is **code, not data**
 - A fresh clone must reach the same schema via migrations
 

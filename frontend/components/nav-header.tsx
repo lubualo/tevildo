@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/lib/api";
 
 interface NavHeaderProps {
   title?: string;
@@ -20,6 +21,17 @@ const navItems = [
 
 export function NavHeader({ title, subtitle }: NavHeaderProps) {
   const pathname = usePathname();
+  const isLoginPage = pathname === "/login";
+
+  const handleLogout = async () => {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      // Full navigation on purpose: logout must drop all client-side state.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/login");
+    }
+  };
 
   return (
     <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -50,23 +62,28 @@ export function NavHeader({ title, subtitle }: NavHeaderProps) {
             )}
           </div>
 
-          {/* Navigation */}
-          <nav className="flex items-center gap-1">
-            {navItems.map((item) => {
-              const isActive = pathname === item.href;
-              return (
-                <Link key={item.href} href={item.href}>
-                  <Button
-                    variant={isActive ? "secondary" : "ghost"}
-                    size="sm"
-                    className={isActive ? "font-medium" : ""}
-                  >
-                    {item.label}
-                  </Button>
-                </Link>
-              );
-            })}
-          </nav>
+          {/* Navigation (hidden on the login page) */}
+          {!isLoginPage && (
+            <nav className="flex items-center gap-1">
+              {navItems.map((item) => {
+                const isActive = pathname === item.href;
+                return (
+                  <Link key={item.href} href={item.href}>
+                    <Button
+                      variant={isActive ? "secondary" : "ghost"}
+                      size="sm"
+                      className={isActive ? "font-medium" : ""}
+                    >
+                      {item.label}
+                    </Button>
+                  </Link>
+                );
+              })}
+              <Button variant="ghost" size="sm" onClick={handleLogout}>
+                Sign out
+              </Button>
+            </nav>
+          )}
         </div>
       </div>
     </header>

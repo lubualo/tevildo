@@ -13,30 +13,34 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { type UsageResponse } from "@/lib/schemas/usage";
+import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
 
 export default function DashboardPage() {
   const [data, setData] = useState<UsageResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
+  const requestUsage = () =>
+    loadJson<UsageResponse>("/api/monotributo/usage", "Failed to fetch usage data");
+
+  const applyUsage = (result: LoadResult<UsageResponse | null>) => {
+    setData(result.data);
+    setError(result.error);
+    setLoading(false);
+  };
+
+  // Reload (retry button, after actions): reset state, then load
   const fetchUsage = async () => {
-    try {
-      setLoading(true);
-      const response = await fetch("http://localhost:8000/api/monotributo/usage");
-      if (!response.ok) {
-        throw new Error("Failed to fetch usage data");
-      }
-      const result: UsageResponse = await response.json();
-      setData(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setError(null);
+    applyUsage(await requestUsage());
   };
 
   useEffect(() => {
-    fetchUsage();
+    // State is applied in the promise callback, not in the effect body
+    requestUsage().then(applyUsage);
   }, []);
 
   const formatCurrency = (value: number) => {
@@ -88,15 +92,20 @@ export default function DashboardPage() {
   };
 
   const handleCategoryClick = async (category: string) => {
+    setActionError(null);
     try {
-      await fetch("http://localhost:8000/api/settings", {
+      const response = await apiFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ current_category: category }),
       });
+      if (!response.ok) {
+        setActionError(await apiErrorMessage(response, "Failed to update category"));
+        return;
+      }
       await fetchUsage(); // Refresh to show new selection
-    } catch (err) {
-      console.error("Failed to update category:", err);
+    } catch {
+      setActionError("Could not reach the server. Please try again.");
     }
   };
 
@@ -111,9 +120,9 @@ export default function DashboardPage() {
   if (error) {
     return (
       <div className="container mx-auto p-8">
-        <p className="text-red-500">Error: {error}</p>
+        <ErrorAlert message={error} onRetry={fetchUsage} />
         <p className="text-sm text-muted-foreground mt-2">
-          Make sure you've updated categories from ARCA on the{" "}
+          Make sure you&apos;ve updated categories from ARCA on the{" "}
           <Link href="/monotributo" className="text-primary hover:underline">
             categories page
           </Link>
@@ -132,6 +141,12 @@ export default function DashboardPage() {
 
   return (
     <div className="container mx-auto p-8">
+      {actionError && (
+        <div className="mb-6">
+          <ErrorAlert message={actionError} />
+        </div>
+      )}
+
       {/* Welcome Header */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold">

@@ -1,20 +1,201 @@
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: tevildo-backend:dev
+  # Auth credentials (TEVILDO_USERNAME, TEVILDO_PASSWORD_HASH, SESSION_SECRET)
+  # live in backend/.env (gitignored); generate them with `make auth-setup`.
+  env_file:
+    - path: ./backend/.env
+      required: false
+  environment:
+    # Local-only credentials (prod uses Neon via Vercel env vars)
+    - DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo
+    - TEST_DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo_test
+    - TEVILDO_DATA_DIR=/app/data
+    - DEBUG=True
+  volumes:
+    # Bind mount for persistent data (invoice PDFs, legacy SQLite app.db)
+    - ./backend/data:/app/data
+    # Bind mounts for live code reloading during development
+    - ./backend/app:/app/app
+    - ./backend/alembic:/app/alembic
+    - ./backend/scripts:/app/scripts
+    - ./backend/tests:/app/tests
+    - ./backend/entrypoint.sh:/app/entrypoint.sh
+  working_dir: /app
+
 services:
+  postgres:
+    # Postgres 18: Neon's default major for new projects (local mirrors prod)
+    image: postgres:18
+    container_name: tevildo-postgres
+    environment:
+      - POSTGRES_USER=tevildo
+      - POSTGRES_PASSWORD=tevildo
+      - POSTGRES_DB=tevildo
+    ports:
+      # Bound to localhost only; 5433 avoids clashing with a host Postgres
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # postgres:18+ images keep data under /var/lib/postgresql/<major>/
+      - postgres-data:/var/lib/postgresql
+      - ./backend/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tevildo -d tevildo"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # One-shot: applies pending migrations, then exits. Migrations are an
+  # explicit step, never part of app startup (serverless-ready).
+  migrate:
+    <<: *backend-common
+    container_name: tevildo-migrate
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    <<: *backend-common
     container_name: tevildo-backend
     ports:
       - "8000:8000"
-    environment:
-      - TEVILDO_DATA_DIR=/app/data
-      - DEBUG=True
-    volumes:
-      # Bind mount for persistent data (SQLite DB + PDFs)
-      - ./backend/data:/app/data
-      # Bind mount for live code reloading during development
-      - ./backend/app:/app/app
-      - ./backend/alembic:/app/alembic
-      - ./backend/entrypoint.sh:/app/entrypoint.sh
-    working_dir: /app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+  # Next.js dev server. The browser only talks to this origin; /api/* is
+  # proxied to the backend (next.config.ts rewrites via BACKEND_URL).
+  frontend:
+    image: node:26-slim
+    container_name: tevildo-frontend
+    working_dir: /app
+    # Reinstall Linux node_modules only when package-lock.json changes
+    command:
+      - sh
+      - -c
+      - |
+        lock_sha=$$(sha256sum package-lock.json | cut -d' ' -f1)
+        if [ "$$(cat node_modules/.lock-sha 2>/dev/null)" != "$$lock_sha" ]; then
+          npm ci && echo "$$lock_sha" > node_modules/.lock-sha
+        fi
+        exec npm run dev -- --hostname 0.0.0.0 --port 3000
+    environment:
+      - BACKEND_URL=http://backend:8000
+      - NEXT_TELEMETRY_DISABLED=1
+      # File change events don't cross Windows bind mounts: poll instead
+      - WATCHPACK_POLLING=true
+      - CHOKIDAR_USEPOLLING=true
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      # Keep Linux node_modules / build cache separate from the host's
+      - frontend-node-modules:/app/node_modules
+      - frontend-next:/app/.next
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # End-to-end test stack (`make e2e`). Profile-gated: not started by `make up`.
+  # Fully isolated from dev data: own database (tevildo_e2e, rebuilt and seeded
+  # on every start), PDFs in a container-local dir, fixed test credentials.
+  # ---------------------------------------------------------------------------
+  backend-e2e:
+    <<: *backend-common
+    container_name: tevildo-backend-e2e
+    profiles: ["e2e"]
+    env_file: []
+    environment:
+      - DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo_e2e
+      - TEVILDO_DATA_DIR=/tmp/e2e-data
+      - DEBUG=False
+      - TEVILDO_USERNAME=e2e
+      - E2E_PASSWORD=e2e-password-not-a-secret
+      - SESSION_SECRET=e2e-session-secret-not-used-anywhere-else-0123456789
+      # The test browser reaches the app at http://frontend-e2e:3000 (not
+      # localhost), where browsers drop Secure cookies. Test stack only.
+      - COOKIE_SECURE=False
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        export TEVILDO_PASSWORD_HASH="$$(python -c 'import os; from argon2 import PasswordHasher; print(PasswordHasher().hash(os.environ["E2E_PASSWORD"]))')"
+        python -m scripts.e2e_prepare
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+    restart: "no"
+
+  frontend-e2e:
+    image: node:26-slim
+    container_name: tevildo-frontend-e2e
+    profiles: ["e2e"]
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - |
+        lock_sha=$$(sha256sum package-lock.json | cut -d' ' -f1)
+        if [ "$$(cat node_modules/.lock-sha 2>/dev/null)" != "$$lock_sha" ]; then
+          npm ci && echo "$$lock_sha" > node_modules/.lock-sha
+        fi
+        exec npm run dev -- --hostname 0.0.0.0 --port 3000
+    environment:
+      - BACKEND_URL=http://backend-e2e:8000
+      - NEXT_TELEMETRY_DISABLED=1
+    volumes:
+      - ./frontend:/app
+      - e2e-node-modules:/app/node_modules
+      - e2e-next:/app/.next
+    depends_on:
+      backend-e2e:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 60s
+      retries: 100
+    restart: "no"
+
+  # Playwright runner (browser image version must match @playwright/test).
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    container_name: tevildo-e2e
+    profiles: ["e2e"]
+    working_dir: /app
+    command: ["npx", "playwright", "test"]
+    environment:
+      - BASE_URL=http://frontend-e2e:3000
+      - E2E_USERNAME=e2e
+      - E2E_PASSWORD=e2e-password-not-a-secret
+      - CI=1
+    volumes:
+      - ./frontend:/app
+      # Reuses the frontend-e2e install (Playwright itself is pure JS)
+      - e2e-node-modules:/app/node_modules
+    depends_on:
+      frontend-e2e:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  postgres-data:
+  frontend-node-modules:
+  frontend-next:
+  e2e-node-modules:
+  e2e-next:

@@ -25,11 +25,27 @@ CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
+AlertDialog,
+AlertDialogAction,
+AlertDialogCancel,
+AlertDialogContent,
+AlertDialogDescription,
+AlertDialogFooter,
+AlertDialogHeader,
+AlertDialogTitle,
+AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  LOCK_FIELD_LABELS,
+  formFromInvoice,
+  hasUnsavedChanges,
   invoiceFormSchema,
   type InvoiceFormData,
   type Invoice,
   type ParsedDataAttempt
 } from "@/lib/schemas/invoice";
+import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
 
 export default function InvoiceDetailPage() {
 const params = useParams();
@@ -124,29 +140,21 @@ useEffect(() => {
     const fetchInvoice = async () => {
     try {
         setLoading(true);
-        const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}`);
+        const response = await apiFetch(`/api/invoices/${invoiceId}`);
 
         if (!response.ok) {
-        throw new Error("Failed to fetch invoice");
+        throw new Error(
+            response.status === 404
+            ? "Invoice not found"
+            : await apiErrorMessage(response, "Failed to fetch invoice")
+        );
         }
 
         const data: Invoice = await response.json();
         setInvoice(data);
 
         // Populate form with existing data
-        form.reset({
-        issue_date: data.issue_date || "",
-        invoice_type: data.invoice_type || "",
-        invoice_number: data.invoice_number || "",
-        client_name: data.client_name || "",
-        client_tax_id: data.client_tax_id || "",
-        currency: data.currency || "",
-        total_ars: data.total_ars?.toString() || "",
-        total_original: data.total_original?.toString() || "",
-        fx_rate: data.fx_rate?.toString() || "",
-        fx_source: data.fx_source || "",
-        notes: data.notes || "",
-        });
+        form.reset(formFromInvoice(data));
     } catch (err) {
         setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
@@ -163,7 +171,7 @@ const fetchParseAttempts = async () => {
     if (!invoiceId) return;
 
     try {
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}/parse-attempts`);
+    const response = await apiFetch(`/api/invoices/${invoiceId}/parse-attempts`);
 
     if (response.ok) {
         const attempts = await response.json();
@@ -202,7 +210,7 @@ const onSubmit = async (data: InvoiceFormData) => {
     if (data.fx_source) updatePayload.fx_source = data.fx_source;
     if (data.notes) updatePayload.notes = data.notes;
 
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}`, {
+    const response = await apiFetch(`/api/invoices/${invoiceId}`, {
         method: "PUT",
         headers: {
         "Content-Type": "application/json",
@@ -211,12 +219,12 @@ const onSubmit = async (data: InvoiceFormData) => {
     });
 
     if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Failed to save invoice");
+        throw new Error(await apiErrorMessage(response, "Failed to save invoice"));
     }
 
     const updatedInvoice: Invoice = await response.json();
     setInvoice(updatedInvoice);
+    form.reset(formFromInvoice(updatedInvoice)); // form now mirrors what is saved
     alert("Invoice saved successfully!");
     } catch (err) {
     setError(err instanceof Error ? err.message : "Failed to save invoice");
@@ -226,27 +234,22 @@ const onSubmit = async (data: InvoiceFormData) => {
 };
 
 // Lock invoice
+// Confirmed in the lock dialog, which shows exactly the saved values being locked
 const handleLock = async () => {
-    if (!confirm("Are you sure you want to lock this invoice? This action cannot be undone.")) {
-    return;
-    }
-
     try {
     setSaving(true);
     setError(null);
 
-    const response = await fetch(`http://localhost:8000/api/invoices/${invoiceId}/lock`, {
+    const response = await apiFetch(`/api/invoices/${invoiceId}/lock`, {
         method: "POST",
     });
 
     if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Failed to lock invoice");
+        throw new Error(await apiErrorMessage(response, "Failed to lock invoice"));
     }
 
     const lockedInvoice: Invoice = await response.json();
-    setInvoice(lockedInvoice);
-    alert("Invoice locked successfully!");
+    setInvoice(lockedInvoice); // the page shows the lock badge and a read-only form
     } catch (err) {
     setError(err instanceof Error ? err.message : "Failed to lock invoice");
     } finally {
@@ -306,7 +309,7 @@ if (loading) {
 if (!invoice) {
     return (
     <div className="container mx-auto p-8">
-        <p className="text-red-500">Invoice not found</p>
+        <ErrorAlert message={error || "Invoice not found"} />
         <Link href="/invoices">
         <Button variant="outline" className="mt-4">Back to Invoices</Button>
         </Link>
@@ -315,6 +318,33 @@ if (!invoice) {
 }
 
 const isLocked = invoice.locked_at !== null;
+// Lock acts on the saved invoice, so it is blocked while the form differs from it
+const unsaved = !isLocked && hasUnsavedChanges(form.watch(), invoice);
+const missingForLock = invoice.missing_lock_fields.map((field) => LOCK_FIELD_LABELS[field] ?? field);
+const lockBlockedReason = unsaved
+    ? "Save your changes first: locking uses the saved values."
+    : missingForLock.length > 0
+    ? `To lock, fill in and save: ${missingForLock.join(", ")}.`
+    : null;
+
+const formatAmount = (value: number | null, currency?: string) =>
+    value === null
+    ? "—"
+    : value.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + (currency ? ` ${currency}` : "");
+const formatDate = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
+const lockedValues: [string, string][] = [
+    ["Issue date", formatDate(invoice.issue_date)],
+    ["Type / number", `${invoice.invoice_type ?? "—"} · ${invoice.invoice_number ?? "—"}`],
+    ["Client", invoice.client_name ?? "—"],
+    ["Currency", invoice.currency ?? "—"],
+    ...(invoice.currency && invoice.currency !== "ARS"
+    ? ([
+        ["Original total", formatAmount(invoice.total_original, invoice.currency)],
+        ["Exchange rate", `${formatAmount(invoice.fx_rate)} (${formatDate(invoice.fx_date)})`],
+        ] as [string, string][])
+    : []),
+    ["Total (ARS)", formatAmount(invoice.total_ars, "ARS")],
+];
 
 return (
     <div className="container mx-auto p-8">
@@ -336,8 +366,8 @@ return (
     </div>
 
     {error && (
-        <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded mb-4">
-        {error}
+        <div className="mb-4">
+        <ErrorAlert message={error} />
         </div>
     )}
 
@@ -418,7 +448,7 @@ return (
         </CardHeader>
         <CardContent>
             <iframe
-            src={`http://localhost:8000/api/invoices/${invoiceId}/pdf`}
+            src={`/api/invoices/${invoiceId}/pdf`}
             className="w-full h-[800px] border rounded"
             title="Invoice PDF"
             />
@@ -656,17 +686,58 @@ return (
                     <Button type="submit" disabled={saving}>
                     {saving ? "Saving..." : "Save"}
                     </Button>
-                    <Button type="button" onClick={handleLock} variant="destructive" disabled={saving}>
-                    Lock Invoice
-                    </Button>
+                    <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                        <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={saving || lockBlockedReason !== null}
+                        aria-describedby={lockBlockedReason ? "lock-blocked-reason" : undefined}
+                        >
+                        Lock Invoice
+                        </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                        <AlertDialogTitle>Lock this invoice permanently?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            These saved values will be locked. Locking is permanent: the
+                            invoice can&apos;t be edited or deleted afterwards, and it
+                            counts toward your Monotributo totals.
+                        </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm" data-testid="lock-summary">
+                        {lockedValues.map(([label, value]) => (
+                            <div key={label} className="contents">
+                            <dt className="text-muted-foreground">{label}</dt>
+                            <dd className="font-medium">{value}</dd>
+                            </div>
+                        ))}
+                        </dl>
+                        <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleLock}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                            Lock permanently
+                        </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                    </AlertDialog>
                 </>
                 )}
                 {isLocked && (
                 <p className="text-sm text-muted-foreground">
-                    Locked on: {new Date(invoice.locked_at!).toLocaleString()}
+                    Locked on: {new Date(invoice.locked_at!).toLocaleString("es-AR")}
                 </p>
                 )}
             </div>
+            {!isLocked && lockBlockedReason && (
+                <p id="lock-blocked-reason" className="text-sm text-muted-foreground">
+                {lockBlockedReason}
+                </p>
+            )}
             </form>
         </CardContent>
         </Card>

@@ -1,0 +1,13 @@
+# Never bake local data or secrets into the image
+data/
+.env
+.env.*
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local virtualenvs
+venv/
+.venv/

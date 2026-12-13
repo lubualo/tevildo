@@ -1,9 +1,11 @@
 """
 Pydantic schemas for API request/response models.
 """
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional, List
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.services.invoice_rules import missing_lock_fields
 
 class InvoiceResponse(BaseModel):
     """Response model for a single invoice."""
@@ -24,8 +26,13 @@ class InvoiceResponse(BaseModel):
     notes: Optional[str] = None
     locked_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True  # Allows conversion from ORM models
+    model_config = ConfigDict(from_attributes=True)  # Allows conversion from ORM models
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def missing_lock_fields(self) -> List[str]:
+        """Fields still required before this invoice can be locked."""
+        return missing_lock_fields(self)
 
 class InvoiceListResponse(BaseModel):
     """Response model for invoice list endpoint."""
@@ -48,29 +55,38 @@ class UploadResponse(BaseModel):
     uploaded_at: datetime
     file: FileInfo
 
+# Upper bounds mirror the DB column precision (Numeric(12,2) / Numeric(10,4)):
+# without them Postgres raises "numeric field overflow" (a 500) instead of a 422.
+MAX_AMOUNT = 9_999_999_999.99
+MAX_FX_RATE = 999_999.9999
+ISO_DATE = r"^\d{4}-\d{2}-\d{2}$"
+
+
 class InvoiceUpdate(BaseModel):
-    """Schema for updating invoice fields."""
-    issue_date: Optional[str] = None
+    """Schema for updating invoice fields (all optional: partial update)."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    issue_date: Optional[str] = Field(None, pattern=ISO_DATE)
     invoice_type: Optional[str] = None
-    invoice_number: Optional[str] = None
-    client_name: Optional[str] = None
-    client_tax_id: Optional[str] = None
+    invoice_number: Optional[str] = Field(None, max_length=32)
+    client_name: Optional[str] = Field(None, max_length=255)
+    client_tax_id: Optional[str] = Field(None, max_length=32)
     currency: Optional[str] = None
-    total_ars: Optional[float] = None
-    total_original: Optional[float] = None
-    fx_rate: Optional[float] = None
-    fx_date: Optional[str] = None
-    fx_source: Optional[str] = None
-    notes: Optional[str] = None
-    
+    total_ars: Optional[float] = Field(None, le=MAX_AMOUNT, allow_inf_nan=False)
+    total_original: Optional[float] = Field(None, le=MAX_AMOUNT, allow_inf_nan=False)
+    fx_rate: Optional[float] = Field(None, le=MAX_FX_RATE, allow_inf_nan=False)
+    fx_date: Optional[str] = Field(None, pattern=ISO_DATE)
+    fx_source: Optional[str] = Field(None, max_length=64)
+    notes: Optional[str] = Field(None, max_length=5000)
+
     @field_validator('issue_date', 'fx_date')
     @classmethod
     def validate_date_format(cls, v: Optional[str]) -> Optional[str]:
-        """Validate dates are in ISO format (YYYY-MM-DD)."""
+        """Validate dates are real calendar dates in ISO format (YYYY-MM-DD)."""
         if v is None:
             return v
         try:
-            datetime.fromisoformat(v)
+            date.fromisoformat(v)
             return v
         except ValueError:
             raise ValueError(f"Date must be in ISO format (YYYY-MM-DD), got: {v}")

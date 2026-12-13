@@ -1,7 +1,8 @@
 """
 Seed Monotributo categories from ARCA website.
 
-Run with: docker compose exec backend python seed_monotributo_from_arca.py
+Run with: docker compose exec backend python -m scripts.seed_monotributo_from_arca
+(or POST /api/monotributo/categories/update from the Categories page)
 """
 import uuid
 from datetime import datetime, timezone

@@ -25,6 +25,8 @@ frontend/.pnp
 frontend/.pnp.*
 frontend/.vercel
 frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
 frontend/*.tsbuildinfo
 frontend/next-env.d.ts
 

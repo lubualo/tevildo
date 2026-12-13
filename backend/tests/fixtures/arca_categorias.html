@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="es">
+
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <!-- Meta para los Buscadores -->
+        <title>Montos y categorías vigentes - Categorías - Monotributo | ARCA</title>
+        <meta name="description" content="¿Cuáles son las categorías del Nuevo Régimen de Monotributo?">
+        <meta name="keywords" content="monotributo, impositivo, montos, recategorización, régimen,">
+        <meta name="author" content="ARCA">
+        <meta name="robots" content="Index, Follow">
+        <!-- opciones: Index, Follow - NoIndex, Follow - Index, NoFollow - NoIndex, NoFollow -->
+        <!-- Facebook , google + -->
+        <meta property="og:title" content="Montos y categorías vigentes - Categorías - Monotributo | ARCA">
+        <meta property="og:type" content="article">
+        <meta property="og:url" content="https://www.arca.gob.ar/monotributo/categorias.asp">
+        <meta property="og:description" content="¿Cuáles son las categorías del Nuevo Régimen de Monotributo?">
+        <meta property="og:locale" content="es_AR">
+        <!-- Twitter -->
+        <meta name="twitter:card" content="summary">
+        <meta name="twitter:title" content="Montos y categorías vigentes - Categorías - Monotributo | ARCA">
+        <meta name="twitter:description" content="¿Cuáles son las categorías del Nuevo Régimen de Monotributo?">
+        <!-- Estilos -->
+        <!DOCTYPE html>
+<!-- Icono favorito -->
+<link rel="icon" href="/frameworkAFIP/img/favicon.ico">
+
+<!-- Bara de direccion y navegacion -->
+<meta name="theme-color" content="#1c2444">
+<meta name="msapplication-navbutton-color" content="#1c2444">
+<meta name="apple-mobile-web-app-status-bar-style" content="#1c2444">
+
+<meta property="og:image" content="/frameworkAFIP/img/thumbnail.jpg">
+<meta name="twitter:image" content="/frameworkAFIP/img/thumbnail.jpg">
+
+<!-- FrameworkAFIP V.3.0.0 -->
+
+<!-- Font -->
+<link type="text/css" href="/frameworkAFIP/v3/dist/css/encode-sans-latin.css" rel="stylesheet" />
+<link type="text/css" href="/frameworkAFIP/v3/dist/css/droid-serif.css" rel="stylesheet" />
+
+<!-- Estilos Bootstrap -->
+<link type="text/css" href="/frameworkAFIP/v3/node_modules/bootstrap/dist/css/bootstrap.css" rel="stylesheet" />
+
+<!--Iconos -->
+<link type="text/css" href="/frameworkAFIP/v3/node_modules/font-awesome/css/font-awesome.min.css" rel="stylesheet" />
+<link type="text/css" href="/frameworkAFIP/v3/dist/css/icono-arg.css" rel="stylesheet" />
+
+<!-- Poncho -->
+<link type="text/css" href="/frameworkAFIP/v3/dist/css/poncho.min.css" rel="stylesheet" />
+<link type="text/css" href="/frameworkAFIP/v3/css/prism.css" rel="stylesheet" />
+<link type="text/css" href="/frameworkAFIP/v3/css/docs.css" rel="stylesheet" />
+
+<!-- Table responsive -->
+<link type="text/css" href="/frameworkAFIP/v3/css/tableResponsive.css" rel="stylesheet" />
+
+<!-- Helper functions -->
+<script src="/frameworkAFIP/v3/js/classie.js"></script>
+
+<!-- Chosen -->
+<script src="/frameworkAFIP/v3/node_modules/chosen-js/chosen.jquery.js"></script>
+<link type="text/css" href="/frameworkAFIP/v3/node_modules/chosen-js/chosen.css" rel="stylesheet" />
+
+<!-- Accesibilidad -->
+<link type="text/css" href="/frameworkAFIP/v3/css/bootstrap-accessibility.css" rel="stylesheet">
+<script src="/frameworkAFIP/v3/js/bootstrap-accessibility.js"></script>
+
+<!-- Estilos AFIP -->
+<link type="text/css" href="/frameworkAFIP/v3/css/afip-min.css" rel="stylesheet" />
+<link type="text/css" href="/frameworkAFIP/v3/css/micrositios.css" rel="stylesheet" />
+
+<!-- JS jquery + bootstrap -->
+<script src="/frameworkAFIP/v3/node_modules/jquery/dist/jquery.min.js"></script>
+<script src="/frameworkAFIP/v3/node_modules/bootstrap/dist/js/bootstrap.min.js"></script>
+
+<!-- JS AFIP -->
+<script src="/frameworkAFIP/v3/js/afip.js"></script>
+
+<!-- HTML5 Shim and Respond.js IE8 support of HTML5 elements and media queries -->
+<!--[if lt IE 9]>
+    <script src="/frameworkAFIP/v3/node_modules/html5shiv/html5shiv.js"></script>
+    <script src="/frameworkAFIP/v3/node_modules/respond.js/respond.min.js"></script>
+<![endif]-->
+
+        <!-- Accesibilidad -->
+        <div id="app">  
+  <e-wa11y blacklist='[".table-not-responsive-monotributo", "#accesos_filter input","#cajaClaveFiscal","#contadorContenido","#btnVerListado","#accesos_filter label, #accesos_filter .label"]'/></e-wa11y>
+</div>
+
+<link href="/accesibilidad/e-wa11y/e-wa11y-v3.css" rel="stylesheet" />
+<script defer src="/accesibilidad/e-wa11y/vue.global.prod.js"></script> <!-- Bundle Vue.js -->
+<script defer src="/accesibilidad/e-wa11y/e-wa11y-umd-v3.js"></script> <!-- Bundle base e-wa11y -->
+<script>
+    window.addEventListener('DOMContentLoaded', () => { // Evento principal que instancia e inicializa el componente.
+    const plugin = window.EWa11y?.default || window.EWa11y
+    const app = Vue.createApp({})	 
+    app.use(plugin)
+    app.mount('#app')
+    });
+</script>
+<style>
+    :root{  /* en la raiz pueden definir las variables --e-wa11y-icon-dirección, siendo las cuatro direcciones disponibles: top, left, right, bottom */
+        --e-wa11y-icon-left: unset;
+        --e-wa11y-icon-right: 25px;
+        --e-wa11y-icon-bottom: 100px
+    }
+</style>
+        <!--[if lte IE 9]>
+        <style>
+        	header .nombreServicio, header spam .nombreServicio, header div .nombreServicio, main .nombreServicio, main spam .nombreServicio, main div .nombreServicio {height:auto; margin-top:25px;}
+            #periodo_monotributo option {color:#333 !important;}
+            .table-not-responsive-monotributo {width:100%; overflow:auto;}
+        </head>
+    <![endif]-->
+        <style>
+            #periodo_monotributo {
+                color: #333333 !important;
+            }
+
+            table tr.bg-gray-9 th {
+                color: #fff !important;
+            }
+
+            table tr th,
+            table tr td {
+                font-size: 13px;
+                text-align: center;
+            }
+
+            table {
+                margin-bottom: 0;
+                background: #fff;
+            }
+
+            .section-gris {
+                background: #fbfbfb;
+            }
+
+            .cont-referencias {
+                margin-top: 25px;
+            }
+
+            .referencias ul li {
+                font-size: 0.85em;
+            }
+
+            .cont-tabla-valores-monotributo {
+                border: 1px solid #F9A822;
+                padding: 0 10px 10px;
+                background: #fffdf4;
+                border-radius: 8px;
+            }
+
+            .cont-tabla-valores-monotributo.borde-verde {
+                border: 1px solid #242c4f;
+                background: transparent;
+            }
+
+            table tr.bg-success-11 {
+                background-color: #242c4f !important;
+            }
+
+            .ref {
+                padding: 25px 10px 5px;
+            }
+
+            .table-not-responsive-monotributo table {
+                margin-bottom: 0;
+            }
+
+            #loading {
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                background-color: rgba(256, 256, 256, 0.9);
+                z-index: 100000
+            }
+
+            #cont-loading {
+                position: absolute;
+                width: 220px;
+                height: 140px;
+                margin-left: -110px;
+                left: 50%;
+                margin-top: -70px;
+                top: 50%;
+                background: #fff;
+                text-align: center;
+                border: 1px solid #ccc;
+                -webkit-box-shadow: 0px 5px 10px 0px rgba(0, 0, 0, 0.75);
+                -moz-box-shadow: 0px 5px 10px 0px rgba(0, 0, 0, 0.75);
+                box-shadow: 0px 5px 10px 0px rgba(0, 0, 0, 0.75);
+                border-radius: 6px;
+                padding: 15px;
+            }
+
+            #cont-loading img.logoAfipLoading {
+                width: 110px;
+            }
+
+            #cont-loading img.rueda {
+                width: 30px;
+                margin: 11px 0;
+            }
+
+            header .btn {
+                padding: 16px 25px;
+            }
+
+            .overlay-3 {
+                background: rgba(4, 87, 125, 0.85);
+            }
+
+            #btnVerValores {
+                margin-top: 26px !important;
+                -webkit-box-shadow: 2px 2px 5px 0px rgba(0, 0, 0, 0.3);
+                -moz-box-shadow: 2px 2px 5px 0px rgba(0, 0, 0, 0.3);
+                box-shadow: 2px 2px 5px 0px rgba(0, 0, 0, 0.3);
+            }
+
+            @media (max-width: 991px) and (min-width: 801px) {
+                .table-not-responsive-monotributo {
+                    overflow: auto;
+                }
+            }
+
+            @media (max-width: 1300px) {
+                #contVigentes {
+                    padding: 0 !important;
+                }
+            }
+
+            @media (max-width: 1199px) {
+
+                table tr th,
+                table tr td {
+                    font-size: 11px;
+                }
+
+                .table>thead>tr>th,
+                .table>tbody>tr>th,
+                .table>tfoot>tr>th,
+                .table>thead>tr>td,
+                .table>tbody>tr>td,
+                .table>tfoot>tr>td {
+                    padding: 5px;
+                }
+            }
+
+            @media (max-width: 766px) {
+                #btnVerValores {
+                    margin-top: 0 !important;
+                }
+            }
+
+            @media (max-width: 800px) {
+                .jumbotron .jumbotron_body h2 {
+                    font-size: 30px;
+                }
+
+                .cont-tabla-valores-monotributo {
+                    background: #f1f1f1;
+                }
+
+                .cont-tabla-valores-monotributo table {
+                    background: none;
+                }
+
+                .table tr,
+                .table-bordered tr {
+                    border: 3px solid #ccc;
+                    border-left-width: 3px !important;
+                }
+
+                .table th::before {
+                    position: relative;
+                    display: inline-block;
+                    padding-right: 10px;
+                    white-space: normal;
+                    text-align: left;
+                    font-weight: bold;
+                }
+
+                .table th::before {
+                    content: attr(data-title);
+                }
+
+                .table td::before {
+                    white-space: normal;
+                    font-size: 12px !important;
+                    font-weight: 400;
+                }
+
+                .table th::before,
+                .dt-responsive th::before {
+                    position: relative !important;
+                    display: inline-block;
+                    padding-right: 10px;
+                    white-space: normal;
+                    text-align: left;
+                    font-weight: bold;
+                }
+
+                table tr th,
+                table tr td {
+                    text-align: left;
+                    font-size: 16px;
+                    font-weight: 800;
+                }
+
+                table tr th[scope='row'] {
+                    font-size: 18px;
+                    font-weight: 800 !important;
+                    background: #ddd;
+                    border: none !important;
+                    text-transform: uppercase;
+                }
+
+                main h3 {
+                    display: table;
+                    width: 100%;
+                    border: 1px solid #ccc;
+                    padding: 10px;
+                    border-radius: 6px;
+                }
+
+                main h3.m-b-2 {
+                    margin-bottom: 30px !important;
+                }
+
+                main h3 i {
+                    display: table-cell !important;
+                    vertical-align: middle;
+                    padding-right: 12px;
+                    font-size: 1.5em !important;
+                }
+
+                main h3 span {
+                    display: table-cell;
+                    vertical-align: middle;
+                    width: 100%;
+                    font-size: 18px;
+                    padding-left: 12px;
+                    border-left: 1px solid #ccc;
+                }
+
+                caption {
+                    margin-bottom: 0;
+                    padding-bottom: 0;
+                    text-transform: uppercase;
+                    font-size: 14px !important;
+                }
+
+                .table-not-responsive-monotributo caption span {
+                    font-weight: 500 !important;
+                    font-size: 12px !important;
+                    display: block;
+                    margin-top: 5px;
+                }
+
+                /* Footer */
+                .main-footer h2 {
+                    font-size: 14px;
+                }
+
+                .main-footer h2 img {
+                    display: block;
+                    margin-bottom: 5px;
+                }
+            }
+        </style>
+    </head>
+
+    <body>
+        <a id="skipnav" href="#content" class="sr-only" title="Saltar al contenido">Evitar las herramientas de navegación y pasar al contenido</a>
+        <!-- Header -->
+        <header class="smaller">
+            <!DOCTYPE html>
+<nav class="navbar navbar-top navbar-default" role="navigation">
+    <div class="container">
+        <div class="row">
+            <div class="col-xs-12 col-sm-6 col-md-7 col-lg-8">
+                <a class="navbar-brand" href="/landing/" title="Ir al portal principal"></a>
+                <h1 class="nombreServicio text-uppercase" title="Monotributo">Monotributo</h1>
+                <div class="navbar-header">
+                    <button type="button" class="navbar-toggle bg-primary" title="Desplegar Menu" data-toggle="collapse" data-target="#main-navbar-collapse">
+                        <span class="sr-only">Menu</span>
+                        <span class="icon-bar"></span>
+                        <span class="icon-bar"></span>
+                        <span class="icon-bar"></span>
+                    </button>
+                </div>
+            </div>
+            <div class="col-xs-12 col-sm-6 col-md-5 col-lg-4 p-a-0">
+                <div class="collapse navbar-collapse" id="main-navbar-collapse">
+                    <ul class="nav navbar-nav navbar-right">
+                        <li><a href="/monotributo/default.asp" rel="noreferrer noopener" title="Ir al 'Portal monotributo'">Inicio</a></li>
+                        <li><a href="/monotributo/ayuda/default-ayuda.asp" rel="noreferrer noopener" title="Ayuda sobre el monotributo">Ayuda</a></li>
+                    </ul>
+                </div>
+                <!-- /.navbar-collapse -->
+            </div>
+        </div>
+    </div>
+</nav>
+            <section class="jumbotron interno" style="background-image: url('/monotributo/img/guia-2.jpg');">
+                <div class="jumbotron_bar m-b-0">
+                    <div class="container">
+                        <div class="row">
+                            <div class="col-md-12">
+                                <ol class="breadcrumb pull-left">
+                                    <li><a href="/monotributo/default.asp" title="Portal monotributo">Inicio</a></li>
+                                    <li><a href="/monotributo/categorias.asp">Categorías</a></li>
+                                    <li class="active">Montos y categorías vigentes</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="jumbotron_body">
+                    <div class="container">
+                        <div class="row">
+                            <div class="col-xs-12 col-md-7 text-blanco">
+                                <h1>Montos y categorías vigentes</h1>
+                                <p>Parámetros y valores a abonar</p>
+                            </div>
+                            <div class="col-xs-12 col-md-5">
+                                <a class="btn btn-primary btn-block img-shadow" href="montos-y-categorias-anteriores.asp" target="_blank" rel="noopener noreferrer">Ver montos y categorías anteriores</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="overlay-3">
+                </div>
+            </section>
+        </header>
+        <!-- End Header -->
+        <main role="main">
+            <section>
+                <div id="contVigentes" class="fluid-container p-a-4">
+                    <div id="anchorNoBorrar" class="p-b-2"></div>
+                    <!-- //Agregar nuevo valor -->
+                    <!-- VALORES VIGENTES DESDE 01/07/2022 a la fecha -->
+                    <div id="vigentes" class="cont-datos p-a-2">
+                        <div class="row">
+                            <div class="col-xs-12 col-sm-10 col-lg-9">
+                                <h3 class="m-t-0 title m-b-2 text-primary"><i class="fa fa-check-circle"></i> <span>Valores de aplicación desde el 1/08/2026</span></h3>
+                            </div>
+                            <!--<div class="col-xs-12 col-sm-2 col-lg-3">
+                            <div>
+                                <a href="/monotributo/documentos/categorias/monotributo-categorias-enero-junio-2023.pdf" class="btn btn-primary btn-block m-x-0" target="_blank" rel="noreferrer noopener">VER VALORES VIGENTES A JUNIO 2023</a>
+                            </div>
+                        </div>-->
+                        </div>
+                        <div class="m-t-1 cont-tabla-valores-monotributo borde-verde">
+                            <div class="table-not-responsive-monotributo">
+                                <table class="table table-bordered table-striped" summary="Tabla de categorías de monotributo vigente desde 01/08/2024">
+                                    <caption class="h6"><span class="hidden-xs">Cuadro de </span>categorías y valores del monotributo </caption>
+                                    <colgroup></colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup>
+                                        <col>
+                                        <col>
+                                    </colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup></colgroup>
+                                    <colgroup>
+                                        <col>
+                                        <col>
+                                    </colgroup>
+                                    <thead>
+                                        <tr class="bg-success-11">
+                                            <th rowspan="2" scope="col" id="th_cat_t15">Categ.</th>
+                                            <th rowspan="2" scope="col" id="th_ing_br_t15">Ingresos brutos</th>
+                                            <!-- <th rowspan="2" scope="col" id="th_act_t15">Actividad</th> -->
+                                            <th rowspan="2" scope="col" id="th_sup_af_t15">Sup. afectada (**)</th>
+                                            <th rowspan="2" scope="col" id="th_energ_t15">Energía eléctrica consumida anualmente</th>
+                                            <th rowspan="2" scope="col" id="th_alq_t15">Alquileres devengados anualmente</th>
+                                            <th rowspan="2" scope="col" id="th_venta_cosas_muebles_t15">Precio unitario máximo para venta de cosas muebles</th>
+                                            <th colspan="2" id="th_imp_int_t15">Impuesto integrado (*)</th>
+                                            <th rowspan="2" scope="col" id="th_ap_sipa_t15">Aportes al SIPA (***) (****)</th>
+                                            <th rowspan="2" scope="col" id="th_ap_obra_soc_t15">Aportes Obra Social (***)</th>
+                                            <th colspan="2" id="th_total_t15">Total</th>
+                                        </tr>
+                                        <tr class="bg-success-11">
+                                            <th id="th_imp_int_loc_t15">Locaciones y prestaciones de servicios</th>
+                                            <th id="th_imp_int_ven_t15">Venta de cosas muebles</th>
+                                            <th id="th_total_loc_t15">Locaciones y prestaciones de servicios</th>
+                                            <th id="th_total_ven_t15">Venta de cosas muebles</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <th id="th_A_t15" scope="row" data-title="Categoría" headers="th_cat_t14">A</th>
+                                            <td headers="th_A_t15 th_ing_br_t15" data-title="Ingresos brutos">$12.009.410,45 </td>
+                                            <!-- <td headers="th_A_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_A_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 30 m&#178;</td>
+                                            <td headers="th_A_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 3330 kWh</td>
+                                            <td headers="th_A_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$2.792.886,15 </td>
+                                            <td headers="th_A_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77 </td>
+                                            <td headers="th_A_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$5.585,77 </td>
+                                            <td headers="th_A_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$5.585,77 </td>
+                                            <td headers="th_A_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$18.246,86 </td>
+                                            <td headers="th_A_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$25.694,55 </td>
+                                            <td headers="th_A_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$49.527,18 </td>
+                                            <td headers="th_A_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$49.527,18 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_B_t15" scope="row" data-title="Categoría" headers="th_cat_t14">B</th>
+                                            <td headers="th_B_t15 th_ing_br_t15" data-title="Ingresos brutos">$17.595.182,74 </td>
+                                            <!-- <td headers="th_B_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_B_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 45 m²</td>
+                                            <td headers="th_B_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 5000 kWh</td>
+                                            <td headers="th_B_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$2.792.886,15 </td>
+                                            <td headers="th_B_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77 </td>
+                                            <td headers="th_B_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$10.612,98 </td>
+                                            <td headers="th_B_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$10.612,98 </td>
+                                            <td headers="th_B_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$20.071,55 </td>
+                                            <td headers="th_B_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$25.694,55 </td>
+                                            <td headers="th_B_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$56.379,08 </td>
+                                            <td headers="th_B_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$56.379,08 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_C_t15" scope="row" data-title="Categoría" headers="th_cat_t14">C</th>
+                                            <td headers="th_C_t15 th_ing_br_t15" data-title="Ingresos brutos">$24.670.494,31 </td>
+                                            <!-- <td headers="th_C_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_C_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 60 m²</td>
+                                            <td headers="th_C_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 6700 kWh</td>
+                                            <td headers="th_C_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$3.816.944,41 </td>
+                                            <td headers="th_C_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77 </td>
+                                            <td headers="th_C_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$18.246,86 </td>
+                                            <td headers="th_C_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$16.757,32 </td>
+                                            <td headers="th_C_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$22.078,71 </td>
+                                            <td headers="th_C_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$25.694,55 </td>
+                                            <td headers="th_C_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$66.020,12 </td>
+                                            <td headers="th_C_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$64.530,58 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_D_t15" scope="row" data-title="Categoría" headers="th_cat_t14">D</th>
+                                            <td headers="th_D_t15 th_ing_br_t15" data-title="Ingresos brutos">$30.628.651,43 </td>
+                                            <!-- <td headers="th_D_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_D_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 85 m²</td>
+                                            <td headers="th_D_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 10000 kWh</td>
+                                            <td headers="th_D_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$3.816.944,41 </td>
+                                            <td headers="th_D_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_D_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$29.790,79 </td>
+                                            <td headers="th_D_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$27.742,67 </td>
+                                            <td headers="th_D_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$24.286,58 </td>
+                                            <td headers="th_D_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$30.535,56 </td>
+                                            <td headers="th_D_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$84.612,93 </td>
+                                            <td headers="th_D_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$82.564,81 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_E_t15" scope="row" data-title="Categoría" headers="th_cat_t14">E</th>
+                                            <td headers="th_E_t15 th_ing_br_t15" data-title="Ingresos brutos">$36.028.231,33 </td>
+                                            <!-- <td headers="th_E_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_E_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 110 m²</td>
+                                            <td headers="th_E_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 13000 kWh</td>
+                                            <td headers="th_E_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$4.841.002,66 </td>
+                                            <td headers="th_E_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_E_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$55.857,73 </td>
+                                            <td headers="th_E_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$44.313,79 </td>
+                                            <td headers="th_E_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$26.715,24 </td>
+                                            <td headers="th_E_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$37.238,48 </td>
+                                            <td headers="th_E_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$119.811,45 </td>
+                                            <td headers="th_E_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$108.267,51 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_F_t15" scope="row" data-title="Categoría" headers="th_cat_t14">F</th>
+                                            <td headers="th_F_t15 th_ing_br_t15" data-title="Ingresos brutos">$45.151.659,41 </td>
+                                            <!-- <td headers="th_F_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_F_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 150 m²</td>
+                                            <td headers="th_F_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 16500 kWh</td>
+                                            <td headers="th_F_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$4.841.002,66 </td>
+                                            <td headers="th_F_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_F_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$78.573,20 </td>
+                                            <td headers="th_F_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$57.719,64 </td>
+                                            <td headers="th_F_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$29.386,76 </td>
+                                            <td headers="th_F_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$42.824,25 </td>
+                                            <td headers="th_F_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$150.784,21 </td>
+                                            <td headers="th_F_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$129.930,65 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_G_t15" scope="row" data-title="Categoría" headers="th_cat_t14">G</th>
+                                            <td headers="th_G_t15 th_ing_br_t15" data-title="Ingresos brutos">$53.995.798,87 </td>
+                                            <!-- <td headers="th_G_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_G_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 200 m²</td>
+                                            <td headers="th_G_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 20000 kWh</td>
+                                            <td headers="th_G_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$5.771.964,69 </td>
+                                            <td headers="th_G_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_G_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$142.995,76 </td>
+                                            <td headers="th_G_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$71.497,87 </td>
+                                            <td headers="th_G_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$41.141,46 </td>
+                                            <td headers="th_G_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$46.175,72 </td>
+                                            <td headers="th_G_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$230.312,94 </td>
+                                            <td headers="th_G_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$158.815,05 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_H_t15" scope="row" data-title="Categoría" headers="th_cat_t14">H</th>
+                                            <td headers="th_H_t15 th_ing_br_t15" data-title="Ingresos brutos">$81.924.660,37 </td>
+                                            <!-- <td headers="th_H_t15 th_act_t15" data-title="Actividad">No excluida</td> -->
+                                            <td headers="th_H_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 200 m²</td>
+                                            <td headers="th_H_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 20000 kWh</td>
+                                            <td headers="th_H_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$8.378.658,45 </td>
+                                            <td headers="th_H_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_H_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$409.623,31 </td>
+                                            <td headers="th_H_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$204.811,64 </td>
+                                            <td headers="th_H_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$57.598,04 </td>
+                                            <td headers="th_H_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$55.485,33 </td>
+                                            <td headers="th_H_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$522.706,68 </td>
+                                            <td headers="th_H_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$317.895,01 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_I_t15" scope="row" data-title="Categoría" headers="th_cat_t14">I</th>
+                                            <td headers="th_I_t15 th_ing_br_t15" data-title="Ingresos brutos">$91.699.761,90 </td>
+                                            <!-- <td headers="th_I_t15 th_act_t15" data-title="Actividad">Venta de Bs. muebles</td> -->
+                                            <td headers="th_I_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 200 m²</td>
+                                            <td headers="th_I_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 20000 kWh</td>
+                                            <td headers="th_I_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$8.378.658,45 </td>
+                                            <td headers="th_I_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_I_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$814.591,79 </td>
+                                            <td headers="th_I_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$325.836,71 </td>
+                                            <td headers="th_I_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$80.637,26 </td>
+                                            <td headers="th_I_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$68.518,81 </td>
+                                            <td headers="th_I_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$963.747,86 </td>
+                                            <td headers="th_I_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$474.992,78 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_J_t15" scope="row" data-title="Categoría" headers="th_cat_t14">J</th>
+                                            <td headers="th_J_t15 th_ing_br_t15" data-title="Ingresos brutos">$105.012.519,20 </td>
+                                            <!-- <td headers="th_J_t15 th_act_t15" data-title="Actividad">Venta de Bs. muebles</td> -->
+                                            <td headers="th_J_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 200 m²</td>
+                                            <td headers="th_J_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 20000 kWh</td>
+                                            <td headers="th_J_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$8.378.658,45 </td>
+                                            <td headers="th_J_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_J_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$977.510,14 </td>
+                                            <td headers="th_J_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$391.004,07 </td>
+                                            <td headers="th_J_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$112.892,16 </td>
+                                            <td headers="th_J_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$76.897,46 </td>
+                                            <td headers="th_J_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$1.167.299,76 </td>
+                                            <td headers="th_J_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$580.793,69 </td>
+                                        </tr>
+                                        <tr>
+                                            <th id="th_K_t15" scope="row" data-title="Categoría" headers="th_cat_t14">K</th>
+                                            <td headers="th_K_t15 th_ing_br_t15" data-title="Ingresos brutos">$126.610.838,75 </td>
+                                            <!-- <td headers="th_K_t15 th_act_t15" data-title="Actividad">Venta de Bs. muebles</td> -->
+                                            <td headers="th_K_t15 th_sup_af_t15" data-title="Superficie Afectada (**)">Hasta 200 m²</td>
+                                            <td headers="th_K_t15 th_energ_t15" data-title="Energía Eléctrica Consumida Anualmente">Hasta 20000 kWh</td>
+                                            <td headers="th_K_t15 th_alq_t15" data-title="Alquileres Devengados Anualmente">$8.378.658,45 </td>
+                                            <td headers="th_K_t15 th_venta_cosas_muebles_t15" data-title="Precio unitario máximo para venta de Cosas Muebles">$716.840,77</td>
+                                            <td headers="th_K_t15 th_imp_int_t15 th_imp_int_loc_t15" data-title="Impuesto Integrado: Locaciones y/o Prestaciones de Servicios(*)">$1.368.514,20 </td>
+                                            <td headers="th_K_t15 th_imp_int_t15 th_imp_int_ven_t15" data-title="Impuesto integrado: Venta de cosas muebles (*)">$456.171,40 </td>
+                                            <td headers="th_K_t15 th_ap_sipa_t15" data-title="Aportes al SIPA (***) (****)">$158.049,02 </td>
+                                            <td headers="th_K_t15 th_ap_obra_soc_t15" data-title="Aportes Obra Social (***)">$87.882,82 </td>
+                                            <td headers="th_K_t15 th_total_t15 th_total_loc_t15" data-title="Total: Locaciones y/o prestaciones de servicios">$1.614.446,04 </td>
+                                            <td headers="th_K_t15 th_total_t15 th_total_ven_t15" data-title="Total: Venta de Cosas Muebles">$702.103,24 </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="ref">
+                                <hr class="m-t-0 m-b-0" />
+                                <div class="cont-referencias">
+                                    <h4 class="h6">Referencias:</h4>
+                                    <div class="referencias">
+                                        <p class="m-t-1 small">(*) No ingresarán el impuesto integrado:</p>
+                                        <ul class="">
+                                            <li>Los trabajadores independientes promovidos.</li>
+                                            <li>Los asociados a cooperativas cuando sus ingresos brutos no superen la suma máxima establecida para la categoría A.</li>
+                                            <li>Los sujetos que adhieran, exclusivamente en su condición de locadores de bienes inmuebles -cualquiera sea su destino-, siempre que la cantidad de inmuebles que mantengan en locación -incluyendo los que integren condominios por los que se haya adherido en forma individual- no exceda de 2.</li>
+                                            <li>Los inscriptos en el Registro Nacional de Efectores cuando sus ingresos brutos no superen la suma máxima establecida para la categoría A.</li>
+                                            <li>Quienes desarrollen exclusivamente actividades primarias siendo su actividad principal el cultivo de tabaco, caña de azúcar, yerba mate o té; y sus ingresos brutos no superen la suma máxima establecida para la categoría D.</li>
+                                        </ul>
+                                        <p class="m-t-1 small">(**) Este parámetro no deberá considerarse en ciudades  o poblaciones de hasta 40.000 habitantes, salvo en las zonas,  regiones o actividades <a href="https://biblioteca.afip.gob.ar/search/query/adjunto.aspx?p=t:RAG|n:4309|o:3|a:2018|d:RG_4309_AFIP_A2.pdf" target="_blank" rel="noreferrer noopener">que determine  ARCA</a>.</p>
+                                        <p class="m-t-1 small">(***) Quedan exceptuados de ingresar cotizaciones al régimen de la seguridad social y a obras sociales, los siguientes sujetos:</p>
+                                        <ul class="">
+                                            <li>Quienes se encuentran obligados por otros regímenes previsionales.</li>
+                                            <li>Los menores de 18 años.</li>
+                                            <li>Los contribuyentes que adhirieron al monotributo por locación de bienes muebles y/o inmuebles.</li>
+                                            <li>Las sucesiones indivisas continuadoras de los sujetos adheridos al régimen que opten por la permanencia en el mismo.</li>
+                                            <li>Quienes se jubilaron por leyes anteriores al 07/1994 (Nº 18.037 y Nº 18.038), es decir jubilados hasta el 06/1994.</li>
+                                        </ul>
+                                        <p class="m-t-1 small">Los jubilados (por leyes anteriores o ley actual) quedan exceptuados de ingresar aportes a la obra social.</p>
+                                        <p class="m-t-1 small">(****) Afiliación individual a obra social, sin adherentes. Por cada adherente, además, deberá ingresarse ese mismo importe.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- FIN VALORES VIGENTES DESDE 01/07/2022 a la fecha -->
+                </div>
+            </section>
+        </main>
+        <!-- Footer -->
+        <style>
+    footer a {
+        text-decoration: none !important;
+    }
+
+    #logoAFIPFooter {
+        height: 72px;
+        margin-top: -15px;
+    }
+
+    #logoAFIPFooter a {
+        padding: 0 !important;
+        float: none !important;
+        margin: 0 !important;
+    }
+
+    #logosFooter {
+        overflow: hidden;
+        margin-bottom: 25px !important;
+    }
+
+    #logosFooter a {
+        display: block;
+        float: left;
+        background-position: center center;
+        width: 28px;
+        height: 28px;
+        background-size: contain;
+        background-repeat: no-repeat;
+        margin-right: 3px;
+    }
+
+    #logosFooter a.footer-logo-facebook {
+        background-image: url(/frameworkAFIP/includes/img/footer/facebook.svg);
+    }
+
+    #logosFooter a.footer-logo-facebook:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/facebook-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-twitter {
+        background-image: url(/frameworkAFIP/includes/img/footer/twitter.svg);
+    }
+
+    #logosFooter a.footer-logo-twitter:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/twitter-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-instagram {
+        background-image: url(/frameworkAFIP/includes/img/footer/instagram.svg);
+    }
+
+    #logosFooter a.footer-logo-instagram:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/instagram-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-youtube {
+        background-image: url(/frameworkAFIP/includes/img/footer/youtube.svg);
+    }
+
+    #logosFooter a.footer-logo-youtube:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/youtube-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-linkedin {
+        background-image: url(/frameworkAFIP/includes/img/footer/linkedin.svg);
+    }
+
+    #logosFooter a.footer-logo-linkedin:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/linkedin-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-telegram {
+        background-image: url(/frameworkAFIP/includes/img/footer/telegram.svg);
+    }
+
+    #logosFooter a.footer-logo-telegram:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/telegram-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-whatsapp {
+        background-image: url(/frameworkAFIP/includes/img/footer/whatsapp.svg);
+    }
+
+    #logosFooter a.footer-logo-whatsapp:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/whatsapp-hover.svg);
+    }
+
+    #logosFooter a.footer-logo-tikTok {
+        background-image: url(/frameworkAFIP/includes/img/footer/tiktok.svg);
+    }
+
+    #logosFooter a.footer-logo-tikTok:hover {
+        background-image: url(/frameworkAFIP/includes/img/footer/tiktok-hover.svg);
+    }
+
+    #accesosFooter .col-sm-4 {
+        border-right: 1px solid #fff;
+    }
+
+    #accesosFooter .col-sm-4:last-child {
+        border: none;
+    }
+
+    #accesosFooter a {
+        font-size: 16px;
+    }
+
+    #accesosFooter a:hover,
+    #accesosFooter a:focus {
+        color: #2897d4 !important;
+        text-decoration: none;
+    }
+
+    @media (min-width: 767px) and (max-width: 992px) {
+        #logosFooter a {
+            width: 24px;
+            height: 24px;
+        }
+    }
+
+    @media (max-width: 767px) {
+        footer .col-xs-12.col-sm-4.col-lg-3 {
+            text-align: center;
+            width: 100%;
+        }
+
+        #logoAFIPFooter {
+            height: 65px;
+            margin-top: 0px;
+        }
+
+        #logoAFIPFooter a {
+            margin-left: -64px !important;
+            width: 128px !important;
+            height: 50px !important;
+            left: 50% !important;
+            position: relative;
+            background: url(/frameworkAFIP/img/logo_arca_blanco.svg) !important;
+            background-repeat: no-repeat !important;
+            background-size: contain !important;
+            background-position-y: center !important;
+            background-position-x: center !important;
+        }
+
+        #logosFooter a {
+            display: inline-block;
+            float: none;
+            width: 35px;
+            height: 35px;
+            margin-right: 3px;
+        }
+
+        #logosFooter a:last-child {
+            margin-right: 0;
+        }
+    }
+
+    @media screen and (min-height: 1080px) {
+        footer {
+            position: relative;
+            bottom: 0;
+            left: 0;
+            right: 0;
+        }
+    }
+</style>
+<footer class="p-y-2">
+    <div class="container p-t-1 m-t-2 p-b-4">
+        <div class="row p-a-0 m-t-0">
+            <h2 class="sr-only">Footer ARCA</h2>
+            <div class="col-xs-12 col-sm-4 col-lg-3">
+                <div class="m-a-0">
+                    <div id="logoAFIPFooter"><a class="navbar-brand" href="https://www.arca.gob.ar/landing/" title="Sitio web de ARCA"></a></div>
+                    <div id="logosFooter">
+                        <a class="footer-logo-twitter" href="https://x.com/Arca_informa" rel="noopener noreferrer"><span class="sr-only">Ir la pagina de ARCA en Twitter</span></a>
+                        <a class="footer-logo-instagram" href="https://www.instagram.com/arca_informa/" rel="noopener noreferrer"><span class="sr-only">Conocer la pagina de ARCA en Instagram</span></a>
+                        <a class="footer-logo-facebook" href="https://www.facebook.com/ARCAinforma" rel="noopener noreferrer"><span class="sr-only">Visitar la pagina de ARCA en Facebook</span></a>
+                        <a class="footer-logo-linkedin" href="https://www.linkedin.com/company/arcaargentina/" rel="noopener noreferrer"><span class="sr-only">Dirigirme a la pagina de ARCA en Linkedin</span></a>
+                        <a class="footer-logo-youtube" href="https://www.youtube.com/@ARCA_informa" rel="noopener noreferrer"><span class="sr-only">Navegar a la pagina de ARCA en Youtube</span></a>
+                        <a class="footer-logo-tikTok" href="https://www.tiktok.com/@arcainforma" rel="noopener noreferrer"><span class="sr-only">Navegar a la pagina de ARCA en TikTok</span></a>
+                        <a class="footer-logo-whatsapp" href="https://whatsapp.com/channel/0029VaFz1Ur7z4kXZ888GJ2X" rel="noopener noreferrer"><span class="sr-only">Navegar a la pagina de ARCA en WhatsApp</span></a>
+                        <a class="footer-logo-telegram" href="https://t.me/AFIP_Comunica" rel="noopener noreferrer"><span class="sr-only">Navegar a la pagina de ARCA en Telegram</span></a>
+                    </div>
+                </div>
+            </div>
+            <div id="accesosFooter" class="col-xs-12 col-sm-8 col-lg-9 hidden-xs">
+                <div class="row panels-row m-t-0">
+                    <div class="col-xs-12 col-sm-4 col-lg-3 col-lg-offset-1">
+                        <ul class="list-unstyled list-interline">
+                            <li>
+                                <a href="https://www.arca.gob.ar/institucional/" target="_blank" class=" regular block m-t-0">Institucional</a>
+                            </li>
+                            <li>
+                                <a href="https://www.arca.gob.ar/denuncias/default.asp" target="_blank" class=" regular block m-t-0">Denuncias</a>
+                            </li>
+                            <li>
+                            	<a href="https://www.arca.gob.ar/atencion/" target="_blank" class=" regular block m-t-0">Contactos</a>    
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="col-xs-12 col-sm-4">
+                        <ul class="list-unstyled list-interline">
+                            <li>
+                                <a href="https://www.arca.gob.ar/genericos/derechosObligaciones/default.asp" target="_blank" class=" regular block m-t-0">Tus derechos y obligaciones</a>
+                            </li>
+                            <li>
+                            	<a href="https://www.arca.gob.ar/transparencia/derecho-informacion-publica.asp" target="_blank" class=" regular block m-t-0">Transparencia</a>
+                            </li>
+                            <li>
+                            	<a href="https://www.arca.gob.ar/institucional/estudios/" target="_blank" class=" regular block m-t-0">Estadísticas tributarias </a>	
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="col-xs-12 col-sm-4">
+                        <ul class="list-unstyled list-interline">
+                        	<li>
+                                <a href="https://www.arca.gob.ar/malvinas/" target="_blank" class=" regular block m-t-0">Excombatientes de Malvinas</a>
+                            </li>
+                            <li>
+                                <a href="https://servicioscf.afip.gob.ar/Facturacion/facturasApocrifas/default.aspx" target="_blank" class=" regular block m-t-0">Facturación apócrifa</a>
+                            </li>
+                            <li>
+                                <a href="https://serviciosweb.afip.gob.ar/genericos/comprobantes/Default.aspx" target="_blank" class=" regular block m-t-0">Constatación de comprobantes</a>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!--
+	<script>
+		// Create a condition that targets viewports at least 768px wide
+		const mediaQuery = window.matchMedia('(min-width: 768px)')
+
+		function handleTabletChange(e) {
+		  // Check if the media query is true
+		  if (e.matches) {
+			// Then log the following message to the console
+			alert('Media Query Matched!')
+		  }
+		}
+
+		// Register event listener
+		mediaQuery.addListener(handleTabletChange)
+
+		// Initial check
+		handleTabletChange(mediaQuery)
+	</script>
+	-->
+    <!-- Precarga imagenes hover -->
+    <script>
+        var imgFacebookLogoHover = new Image();
+        var imgTwitterLogoHover = new Image();
+        var imgInstagramLogoHover = new Image();
+        var imgYoutubeLogoHover = new Image();
+        var imgLinkedinLogoHover = new Image();
+        var imgTelegramLogoHover = new Image();
+        var imgWhatsappLogoHover = new Image();
+        var imgTiktokLogoHover = new Image();
+        imgFacebookLogoHover.src = "/frameworkAFIP/includes/img/footer/facebook-hover.svg";
+        imgTwitterLogoHover.src = "/frameworkAFIP/includes/img/footer/twitter-hover.svg";
+        imgInstagramLogoHover.src = "/frameworkAFIP/includes/img/footer/instagram-hover.svg";
+        imgYoutubeLogoHover.src = "/frameworkAFIP/includes/img/footer/youtube-hover.svg";
+        imgLinkedinLogoHover.src = "/frameworkAFIP/includes/img/footer/linkedin-hover.svg";
+        imgTelegramLogoHover.src = "/frameworkAFIP/includes/img/footer/telegram-hover.svg";
+        imgWhatsappLogoHover.src = "/frameworkAFIP/includes/img/footer/whatsapp-hover.svg";
+        imgTiktokLogoHover.src = "/frameworkAFIP/includes/img/footer/tiktok-hover.svg";
+    </script>
+</footer>
+        <!-- End Footer -->
+        <!-- Boton Subir -->
+        
+
+<script type="application/javascript">
+
+	$(document).ready(function(){
+	
+		$('.ir-arriba').click(function(){
+			$('body, html').animate({
+				scrollTop: '0px'
+			}, 300);
+		});
+	
+		$(window).scroll(function(){
+			if( $(this).scrollTop() > 0 ){
+				$('.ir-arriba').slideDown(300);
+			} else {
+				$('.ir-arriba').slideUp(300);
+			}
+		});
+	
+	});
+
+</script>
+
+<span class="ir-arriba btn btn-primary"><i id="fa fa-angle-double-up " class="fa fa-angle-double-up icono-2x" data-clipboard-text="fa-angle-double-up"></i></span></span>
+        <!-- Google Analytics -->
+        <!-- /////////////////////// Estadísticas Google ////////////////////////// -->
+<!--<script type="text/javascript">
+
+	SCRIPT ANTERIOR - SE MIGRÓ A GA4 EL 16/11/22
+	Host = (("https:" == document.location.protocol) ? "https://ssl." : "http://www."); 
+
+	document.write(unescape("%3Cscript src='" + Host + "google-analytics.com/ga.js' type='text/javascript'%3E%3C/script%3E")); 
+	</script> 
+	
+
+	<script src="//www.google-analytics.com/ga.js" type="text/javascript"></script> 
+	<script src="//www.google-analytics.com/ga.js" type="text/javascript"></script> 
+   
+	<script type="text/javascript"> 
+		var pageTracker = _gat._getTracker("UA-4635442-1"); 
+		pageTracker._initData(); 
+		pageTracker._trackPageview(); 
+	</script> 
+-->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-FS9Y8PKJ3B"></script> 
+<script>
+	window.dataLayer = window.dataLayer || [];
+	function gtag(){dataLayer.push(arguments);}
+	gtag('js', new Date());
+
+	gtag('config', 'G-FS9Y8PKJ3B');
+</script>
+<!-- /////////////////////// Fin Estadísticas Google ////////////////////////// -->
+    </body>
+
+</html>

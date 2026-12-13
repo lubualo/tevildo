@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { type CurrentCategoriesResponse } from "@/lib/schemas/monotributo";
+import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
 
 export default function MonotributoPage() {
   const [data, setData] = useState<CurrentCategoriesResponse | null>(null);
@@ -19,39 +21,47 @@ export default function MonotributoPage() {
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
+  // A 404 means a fresh install with no category version yet: the page then
+  // offers to load the table from ARCA instead of showing an error.
+  const requestCategories = () =>
+    loadJson<CurrentCategoriesResponse>(
+      "/api/monotributo/categories/current",
+      "Failed to fetch category data",
+      { notFoundAsNull: true },
+    );
+
+  const applyCategories = (result: LoadResult<CurrentCategoriesResponse | null>) => {
+    setData(result.data);
+    setError(result.error);
+    setLoading(false);
+  };
+
+  // Reload (retry button, after an ARCA update): reset state, then load
   const fetchCategories = async () => {
-    try {
-      setLoading(true);
-      const response = await fetch("http://localhost:8000/api/monotributo/categories/current");
-      if (!response.ok) {
-        throw new Error("Failed to fetch category data");
-      }
-      const result: CurrentCategoriesResponse = await response.json();
-      setData(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(true);
+    setError(null);
+    applyCategories(await requestCategories());
   };
 
   useEffect(() => {
-    fetchCategories();
+    // State is applied in the promise callback, not in the effect body
+    requestCategories().then(applyCategories);
   }, []);
 
   const handleUpdate = async () => {
     try {
       setUpdating(true);
       setUpdateMessage(null);
-      setError(null);
+      setUpdateError(null);
 
-      const response = await fetch("http://localhost:8000/api/monotributo/categories/update", {
+      const response = await apiFetch("/api/monotributo/categories/update", {
         method: "POST",
       });
 
       if (!response.ok) {
-        throw new Error("Failed to update categories");
+        throw new Error(await apiErrorMessage(response, "Failed to update categories"));
       }
 
       const result = await response.json();
@@ -70,7 +80,7 @@ export default function MonotributoPage() {
         await fetchCategories();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      setUpdateError(err instanceof Error ? err.message : "Update failed");
     } finally {
       setUpdating(false);
     }
@@ -101,15 +111,27 @@ export default function MonotributoPage() {
   if (error) {
     return (
       <div className="container mx-auto p-8">
-        <p className="text-red-500">Error: {error}</p>
+        <ErrorAlert message={error} onRetry={fetchCategories} />
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="container mx-auto p-8">
-        <p className="text-muted-foreground">No category data available</p>
+      <div className="container mx-auto p-8 space-y-4">
+        <h1 className="text-3xl font-bold">Monotributo Categories</h1>
+        <p className="text-muted-foreground">
+          No category table loaded yet. Load the current table from ARCA to start tracking usage.
+        </p>
+        <ErrorAlert message={updateError} />
+        {updateMessage && (
+          <div className="p-3 bg-green-50 dark:bg-green-950 text-green-900 dark:text-green-100 rounded-md text-sm">
+            {updateMessage}
+          </div>
+        )}
+        <Button onClick={handleUpdate} disabled={updating}>
+          {updating ? "Loading from ARCA..." : "Load categories from ARCA"}
+        </Button>
       </div>
     );
   }
@@ -137,6 +159,12 @@ export default function MonotributoPage() {
           {updating ? "Updating..." : "Update from ARCA"}
         </Button>
       </div>
+
+      {updateError && (
+        <div className="mb-4">
+          <ErrorAlert message={updateError} />
+        </div>
+      )}
 
       {/* Update message */}
       {updateMessage && (

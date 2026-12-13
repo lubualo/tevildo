@@ -6,6 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { type UserSettings } from "@/lib/schemas/settings";
+import { apiErrorMessage, apiFetch, downloadFile } from "@/lib/api";
+import { ErrorAlert } from "@/components/error-alert";
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState<UserSettings | null>(null);
@@ -13,6 +15,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<string | null>(null);
 
   // Form state
   const [companyName, setCompanyName] = useState("");
@@ -22,9 +26,9 @@ export default function SettingsPage() {
     const fetchSettings = async () => {
       try {
         setLoading(true);
-        const response = await fetch("http://localhost:8000/api/settings");
+        const response = await apiFetch("/api/settings");
         if (!response.ok) {
-          throw new Error("Failed to fetch settings");
+          throw new Error(await apiErrorMessage(response, "Failed to fetch settings"));
         }
         const data: UserSettings = await response.json();
         setSettings(data);
@@ -46,7 +50,7 @@ export default function SettingsPage() {
       setError(null);
       setSuccessMessage(null);
 
-      const response = await fetch("http://localhost:8000/api/settings", {
+      const response = await apiFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -56,7 +60,7 @@ export default function SettingsPage() {
       });
 
       if (!response.ok) {
-        throw new Error("Failed to save settings");
+        throw new Error(await apiErrorMessage(response, "Failed to save settings"));
       }
 
       const data: UserSettings = await response.json();
@@ -69,6 +73,16 @@ export default function SettingsPage() {
       setError(err instanceof Error ? err.message : "Save failed");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleExport = async (kind: "excel" | "zip" | "backup", fallbackName: string) => {
+    setExporting(kind);
+    setExportError(null);
+    try {
+      setExportError(await downloadFile(`/api/reports/${kind}`, fallbackName));
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -99,8 +113,8 @@ export default function SettingsPage() {
 
       {/* Error message */}
       {error && (
-        <div className="mb-4 p-3 bg-red-50 dark:bg-red-950 text-red-900 dark:text-red-100 rounded-md text-sm">
-          {error}
+        <div className="mb-4">
+          <ErrorAlert message={error} />
         </div>
       )}
 
@@ -199,14 +213,16 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
+            <ErrorAlert message={exportError} />
             <div className="flex flex-col gap-3">
               <div>
                 <Button
                   variant="outline"
                   className="w-full justify-start"
-                  onClick={() => window.open("http://localhost:8000/api/reports/excel", "_blank")}
+                  disabled={exporting !== null}
+                  onClick={() => handleExport("excel", "tevildo-report.xlsx")}
                 >
-                  Download Excel Report
+                  {exporting === "excel" ? "Preparing Excel..." : "Download Excel Report"}
                 </Button>
                 <p className="text-xs text-muted-foreground mt-1">
                   Summary spreadsheet with invoices and monthly breakdown (last 12 months, locked only)
@@ -217,9 +233,10 @@ export default function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full justify-start"
-                  onClick={() => window.open("http://localhost:8000/api/reports/zip", "_blank")}
+                  disabled={exporting !== null}
+                  onClick={() => handleExport("zip", "tevildo-invoices.zip")}
                 >
-                  Download ZIP with PDFs
+                  {exporting === "zip" ? "Preparing ZIP..." : "Download ZIP with PDFs"}
                 </Button>
                 <p className="text-xs text-muted-foreground mt-1">
                   Invoice PDFs grouped by month + Excel report (last 12 months, locked only)
@@ -230,9 +247,10 @@ export default function SettingsPage() {
                 <Button
                   variant="outline"
                   className="w-full justify-start"
-                  onClick={() => window.open("http://localhost:8000/api/reports/backup", "_blank")}
+                  disabled={exporting !== null}
+                  onClick={() => handleExport("backup", "tevildo-backup.zip")}
                 >
-                  Download Full Backup
+                  {exporting === "backup" ? "Preparing backup..." : "Download Full Backup"}
                 </Button>
                 <p className="text-xs text-muted-foreground mt-1">
                   Complete backup with all PDFs and data (all invoices, all statuses)
