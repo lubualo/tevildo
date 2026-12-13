@@ -257,9 +257,10 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 **Goal:** Tevildo online at `*.vercel.app`, with existing data moved verifiably.
 
-- [ ] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace
-- [ ] Secrets only in Vercel env vars
-- [ ] `alembic upgrade head` against Neon as a manual/CI step
+- [x] Vercel project (frontend + Python functions, region `gru1`), Neon + Blob provisioned via Marketplace (Vercel Services; Neon `sa-east-1`; separate Neon branch and Blob store for Preview)
+- [x] Secrets only in Vercel env vars
+- [x] `alembic upgrade head` against Neon in the Vercel build (`scripts/vercel_build.py`, advisory lock; a failure deploys nothing), never at function startup
+- [ ] **Before the first production deploy:** set a strong Production password (`make auth-setup`, then replace `TEVILDO_PASSWORD_HASH` for Production only)
 - [ ] **Before the data copy:** rotate the Neon `neondb_owner` password on `main` and `preview` (the preview connection string was exposed during setup on 2026-12-13; both branches share the password) and update the four `DATABASE_URL*` env vars
 - [ ] One-time migration script: SQLite rows → Neon, PDFs → Blob, **re-verify every SHA-256** after upload
 - [ ] Row counts and rolling totals match before/after

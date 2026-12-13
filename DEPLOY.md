@@ -124,7 +124,15 @@ Each store is connected to one environment with its own `BLOB_READ_WRITE_TOKEN` 
 
 ### 4. Login and app settings
 
-Use your normal password (at least 12 characters; a four-word passphrase is fine). Generate the values once:
+The username is the same everywhere; the password and session secret are per environment:
+
+| Environment | Password |
+|---|---|
+| Local (`backend/.env`) | anything; the app is only reachable on `127.0.0.1` |
+| Preview | may be simple: previews also sit behind your Vercel login and hold only throwaway data |
+| Production | strong (at least 12 characters; a four-word passphrase is fine): it is on the public internet |
+
+Generate the values with:
 
 ```bash
 make auth-setup
@@ -168,10 +176,22 @@ vercel git connect
 
 From then on every pushed branch gets a preview deployment and every merge to `main` deploys production.
 
+**The first deployment of a new project is always a production deployment**, whatever the branch. Make sure Production's env vars are ready before the first push, or expect that build to target Production (a failed build deploys nothing).
+
+### Changing a variable
+
+Env vars are read at build time and when functions start, so a change only applies to new deployments. Replace a value, then redeploy the latest deployment of that environment:
+
+```bash
+vercel env rm TEVILDO_PASSWORD_HASH preview --yes
+vercel env add TEVILDO_PASSWORD_HASH preview --sensitive
+vercel redeploy <deployment-url>
+```
+
 ---
 
 ## Verifying a deployment
 
 - **Build logs** (Vercel dashboard → Deployments → the build): Python 3.14, "Installing required dependencies from pyproject.toml" (the full list, alembic included), and the migration step (`Migrating preview database <host>/<db>` then `Schema revision: … -> …` or `Schema up to date`).
-- **Signed out:** `GET /api/invoices` returns 401; opening `/` redirects to `/login`. Previews also require your Vercel login first.
+- **Signed out:** `GET /api/invoices` returns 401; opening `/` redirects to `/login`. Previews also require your Vercel login first, so check them in the browser (`vercel curl`, which bypasses that login, printed nothing on Windows with CLI 54.14.2).
 - **Signed in:** dashboard loads; PDFs open; exports download.
