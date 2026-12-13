@@ -5,6 +5,7 @@ Loads configuration from environment variables or .env file.
 Uses pydantic-settings for type validation and defaults.
 """
 from pathlib import Path
+from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,10 +22,10 @@ class Settings(BaseSettings):
     # Postgres via psycopg 3, e.g. postgresql+psycopg://user:pass@host:5432/db
     database_url: str
 
-    @property
-    def invoices_dir(self) -> Path:
-        """Directory for storing invoice PDFs."""
-        return self.tevildo_data_dir / "invoices"
+    # File storage backend for invoice PDFs (env: STORAGE_BACKEND)
+    #   local: files under tevildo_data_dir (dev, tests)
+    #   blob:  private Vercel Blob store (prod; needs BLOB_READ_WRITE_TOKEN or OIDC)
+    storage_backend: Literal["local", "blob"] = "local"
 
     # Application settings
     app_name: str = "Tevildo"

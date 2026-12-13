@@ -15,8 +15,8 @@ from app.models.stored_file import StoredFile
 from app.models.settings import UserSettings
 from app.models.monotributo import MonotributoCategoryVersion, MonotributoCategoryLimit
 from app.services.excel_report import ExcelReportGenerator
+from app.services.storage import Storage, StorageNotFound, get_storage, read_verified
 from app.services.zip_export import ZipExportGenerator
-from app.settings import settings as app_settings
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -113,7 +113,10 @@ async def export_excel_report(db: Session = Depends(get_db)):
 
 
 @router.get("/zip")
-async def export_zip_with_pdfs(db: Session = Depends(get_db)):
+async def export_zip_with_pdfs(
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+):
     """
     Generate ZIP archive with invoice PDFs grouped by month.
 
@@ -164,6 +167,7 @@ async def export_zip_with_pdfs(db: Session = Depends(get_db)):
         user_settings=user_settings,
         date_from=date_from,
         date_to=date_to,
+        storage=storage,
         category_info=category_info,
     )
     zip_file = generator.generate()
@@ -180,7 +184,10 @@ async def export_zip_with_pdfs(db: Session = Depends(get_db)):
 
 
 @router.get("/backup")
-async def export_full_backup(db: Session = Depends(get_db)):
+async def export_full_backup(
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
+):
     """
     Generate complete backup ZIP with ALL data.
 
@@ -216,8 +223,9 @@ async def export_full_backup(db: Session = Depends(get_db)):
             if not stored_file:
                 continue
 
-            file_path = app_settings.tevildo_data_dir / stored_file.relative_path
-            if not file_path.exists():
+            try:
+                content = read_verified(storage, stored_file)
+            except StorageNotFound:
                 continue
 
             # Organize by status and date
@@ -226,7 +234,7 @@ async def export_full_backup(db: Session = Depends(get_db)):
             invoice_num = (inv.invoice_number or "unknown").replace("/", "-")
 
             arcname = f"pdfs/{status}/{issue_date}_{invoice_num}.pdf"
-            zf.write(file_path, arcname)
+            zf.writestr(arcname, content)
 
         # Add invoice data as JSON
         invoices_data = []

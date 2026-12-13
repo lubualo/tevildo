@@ -20,11 +20,12 @@ async def lifespan(app: FastAPI):
     Code after yield runs on shutdown.
     """
     # Startup
-    settings.tevildo_data_dir.mkdir(parents=True, exist_ok=True)
-    settings.invoices_dir.mkdir(parents=True, exist_ok=True)
-
     print(f"🐱 {settings.app_name} starting...")
-    print(f"📁 Data directory: {settings.tevildo_data_dir}")
+    if settings.storage_backend == "local":
+        settings.tevildo_data_dir.mkdir(parents=True, exist_ok=True)
+        print(f"📁 Storage: local ({settings.tevildo_data_dir})")
+    else:
+        print("📁 Storage: Vercel Blob (private)")
     # No boot-time DB work (serverless-ready): migrations run as an explicit
     # step and categories are seeded via POST /api/monotributo/categories/update.
 

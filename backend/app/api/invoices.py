@@ -1,20 +1,25 @@
 """
 Invoice API endpoints.
 """
-import hashlib
 import uuid
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.settings import settings
 from app.models import Invoice, StoredFile, InvoiceParseAttempt
+from app.services.storage import (
+    Storage,
+    StorageIntegrityError,
+    StorageNotFound,
+    get_storage,
+    read_verified,
+    sha256_hex,
+)
 from app.api.schemas import InvoiceResponse, InvoiceListResponse, UploadResponse, FileInfo, InvoiceUpdate
 from app.services.pdf_parser import InvoiceParser
 
@@ -69,7 +74,8 @@ async def get_invoice(
 @router.get("/{invoice_id}/pdf")
 async def get_invoice_pdf(
     invoice_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
 ):
     """
     Serve the PDF file for an invoice.
@@ -94,21 +100,26 @@ async def get_invoice_pdf(
             detail=f"PDF file not found for invoice {invoice_id}"
         )
 
-    # Build the full file path
-    file_path = settings.tevildo_data_dir / stored_file.relative_path
-
-    if not file_path.exists():
+    # Read from storage and verify against the recorded SHA-256
+    try:
+        content = read_verified(storage, stored_file)
+    except StorageNotFound:
         raise HTTPException(
             status_code=404,
-            detail=f"PDF file does not exist on disk: {stored_file.relative_path}"
+            detail=f"PDF file not found for invoice {invoice_id}"
+        )
+    except StorageIntegrityError:
+        raise HTTPException(
+            status_code=500,
+            detail="Stored PDF failed its integrity check"
         )
 
-    # Return the PDF file
-    return FileResponse(
-        path=str(file_path),
+    return Response(
+        content=content,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": "inline"
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
         }
     )
 
@@ -189,7 +200,8 @@ async def lock_invoice(
 @router.post("/upload", response_model=UploadResponse)
 async def upload_invoice(
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
 ):
     """
     Upload an invoice PDF.
@@ -221,28 +233,14 @@ async def upload_invoice(
     invoice_id = str(uuid.uuid4())
 
     # Calculate SHA256 hash
-    sha256_hash = hashlib.sha256(content).hexdigest()
+    sha256_hash = sha256_hex(content)
 
-    # Determine storage path (organized by upload date)
+    # Storage key (organized by upload date); same key on disk and in Blob
     now = datetime.now(timezone.utc)
-    year = now.strftime("%Y")
-    month = now.strftime("%m")
+    relative_path = f"invoices/{now:%Y}/{now:%m}/{file_id}.pdf"
 
-    # Create directory structure
-    upload_dir = settings.invoices_dir / year / month
-    upload_dir.mkdir(parents=True, exist_ok=True)
-
-    # Save file with UUID name
-    file_extension = ".pdf"
-    filename = f"{file_id}{file_extension}"
-    file_path = upload_dir / filename
-
-    # Write file to disk
-    with open(file_path, "wb") as f:
-        f.write(content)
-
-    # Relative path for database (relative to data dir)
-    relative_path = f"invoices/{year}/{month}/{filename}"
+    # Store the file before the DB row, so a row never points at a missing file
+    storage.put(relative_path, content, "application/pdf")
 
     # Create StoredFile record
     stored_file = StoredFile(
@@ -270,7 +268,7 @@ async def upload_invoice(
     try:
         parse_start = time.time()
         
-        parser = InvoiceParser(file_path)
+        parser = InvoiceParser(content)
         parse_result = parser.parse()
 
         parse_duration = time.time() - parse_start
@@ -365,7 +363,8 @@ async def update_invoice(
 @router.delete("/{invoice_id}")
 async def delete_invoice(
     invoice_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    storage: Storage = Depends(get_storage),
 ):
     """
     Delete an invoice and its associated stored file.
@@ -385,12 +384,6 @@ async def delete_invoice(
     # Get the stored file before deleting
     stored_file = db.query(StoredFile).filter(StoredFile.id == invoice.stored_file_id).first()
 
-    if stored_file:
-        # Delete physical file from disk
-        file_path = settings.tevildo_data_dir / stored_file.relative_path
-        if file_path.exists():
-            file_path.unlink()
-
     # Delete invoice (cascades to invoice_parse_attempt and invoice_tag due to FK constraints)
     db.delete(invoice)
 
@@ -399,5 +392,10 @@ async def delete_invoice(
         db.delete(stored_file)
 
     db.commit()
+
+    # Remove the file only after the DB commit: a failure here leaves an
+    # orphaned object, never a row pointing at a missing file.
+    if stored_file:
+        storage.delete(stored_file.relative_path)
 
     return {"message": f"Invoice {invoice_id} deleted successfully"}
