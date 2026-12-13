@@ -138,7 +138,7 @@ Generate the values with:
 make auth-setup
 ```
 
-It prints `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` and `SESSION_SECRET`. Paste them **without the single quotes**:
+It prints `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` and `SESSION_SECRET`. Paste only the values, **without the single quotes** (the backend also strips surrounding quotes and spaces, but not a `NAME=` prefix; with a malformed hash the API refuses to start and every `/api` call returns 500, logged as `TEVILDO_PASSWORD_HASH must be an argon2 hash`):
 
 ```bash
 vercel env add TEVILDO_USERNAME production --sensitive
@@ -243,10 +243,10 @@ Rehearse on preview first (reset it, copy, check in the browser, reset it again)
 After the data copy, compare the deployment with the local database over HTTPS:
 
 ```bash
-make verify-prod url=https://<production-domain>
+make verify-prod url=https://tevildo.vercel.app user=<production username>
 ```
 
-It asks for the deployment's password (hidden) and checks:
+`user` defaults to the local `TEVILDO_USERNAME`; pass it when production uses another username. It asks for the deployment's password (hidden) and checks:
 - **signed out:** API routes answer 401 and `/`, `/invoices`, `/settings` redirect to `/login`;
 - **signed in:** the same invoices with identical fields (amounts, FX snapshot, lock timestamps), every PDF downloaded and matched against its SHA-256, the rolling 12-month total and count, the current category table, and the Excel, accountant ZIP and backup exports (same PDFs, none listed as missing);
 - **after logout:** the session no longer works.
