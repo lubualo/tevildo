@@ -3,7 +3,7 @@ import { appAlert, login, minimalPdf } from "./helpers";
 
 test.describe("invoice lifecycle", () => {
   test.beforeEach(async ({ page }) => {
-    // Save uses alert() and Lock uses confirm(): accept both.
+    // Save still confirms with a native alert(): accept it.
     page.on("dialog", (dialog) => dialog.accept());
     await login(page);
   });
@@ -31,6 +31,8 @@ test.describe("invoice lifecycle", () => {
     // Fill in and save
     await page.goto(`/invoices/${invoiceId}`);
     await page.locator("#issue_date").fill(issueDate);
+    await page.getByRole("combobox").filter({ hasText: /select type/i }).click();
+    await page.getByRole("option", { name: "C", exact: true }).click();
     await page.locator("#invoice_number").fill(invoiceNumber);
     await page.locator("#client_name").fill("E2E Client SA");
     await page.getByRole("combobox").filter({ hasText: /currency/i }).click();
@@ -42,8 +44,16 @@ test.describe("invoice lifecycle", () => {
       .poll(async () => (await (await page.request.get(`/api/invoices/${invoiceId}`)).json()).invoice_number)
       .toBe(invoiceNumber);
 
-    // Lock (irreversible, confirmed via dialog)
+    // Lock (irreversible): the dialog shows exactly the saved values being locked
     await page.getByRole("button", { name: "Lock Invoice" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("Lock this invoice permanently?");
+    const summary = dialog.getByTestId("lock-summary");
+    await expect(summary).toContainText(issueDate.split("-").reverse().join("/"));
+    await expect(summary).toContainText(invoiceNumber);
+    await expect(summary).toContainText("E2E Client SA");
+    await expect(summary).toContainText("123.456,78 ARS");
+    await dialog.getByRole("button", { name: "Lock permanently" }).click();
     await expect(page.getByText("🔒 Locked")).toBeVisible();
     await expect(page.locator("#client_name")).toBeDisabled();
     await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
@@ -57,11 +67,54 @@ test.describe("invoice lifecycle", () => {
     const update = await page.request.put(`/api/invoices/${invoiceId}`, { data: { notes: "tamper" } });
     expect(update.status()).toBe(400);
 
+    // Locked invoices are permanent: no Delete in the list, and the API refuses
+    await page.goto("/invoices");
+    const row = page.getByRole("row").filter({ hasText: invoiceNumber });
+    await expect(row).toContainText("Locked");
+    await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    expect((await page.request.delete(`/api/invoices/${invoiceId}`)).status()).toBe(400);
+
     // The locked invoice counts toward the rolling 12-month total
     const usage = await (await page.request.get("/api/monotributo/usage")).json();
     expect(usage.rolling_12mo_total_ars).toBeGreaterThanOrEqual(123456.78);
     await page.goto("/");
     await expect(page.getByText(/Rolling 12/i).first()).toBeVisible();
+  });
+
+  test("lock is blocked while fields are missing or changes are unsaved", async ({ page }) => {
+    await page.goto("/upload");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "e2e-incomplete.pdf",
+      mimeType: "application/pdf",
+      buffer: minimalPdf("incomplete"),
+    });
+    await expect(page.getByText("Upload Successful")).toBeVisible();
+    const invoiceId = (await page.locator("text=Invoice ID:").locator("xpath=following-sibling::div[1]").innerText()).trim();
+
+    await page.goto(`/invoices/${invoiceId}`);
+    const lockButton = page.getByRole("button", { name: "Lock Invoice" });
+    const reason = page.locator("#lock-blocked-reason");
+
+    // Fresh upload: nothing saved yet
+    await expect(lockButton).toBeDisabled();
+    await expect(reason).toHaveText(
+      "To lock, fill in and save: Issue date, Invoice type, Invoice number, Currency, Total (ARS).",
+    );
+
+    // Typing without saving: lock would use the saved (empty) values
+    await page.locator("#invoice_number").fill("00009-00000001");
+    await expect(lockButton).toBeDisabled();
+    await expect(reason).toHaveText("Save your changes first: locking uses the saved values.");
+
+    // Saving a partial invoice: the remaining fields are listed
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(reason).toHaveText("To lock, fill in and save: Issue date, Invoice type, Currency, Total (ARS).");
+    await expect(lockButton).toBeDisabled();
+
+    // The API enforces the same rule
+    const lock = await page.request.post(`/api/invoices/${invoiceId}/lock`);
+    expect(lock.status()).toBe(422);
+    expect((await lock.json()).detail).toContain("missing issue date");
   });
 
   test("validation errors from the API are shown readably", async ({ page }) => {

@@ -177,6 +177,8 @@ return (
                     : "—"}
                 </TableCell>
                 <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                    {/* Locked invoices are permanent records: no delete */}
+                    {invoice.locked_at === null && (
                     <AlertDialog>
                     <AlertDialogTrigger asChild>
                         <Button variant="destructive" size="sm">
@@ -203,6 +205,7 @@ return (
                         </AlertDialogFooter>
                     </AlertDialogContent>
                     </AlertDialog>
+                    )}
                 </TableCell>
                 </TableRow>
             ))

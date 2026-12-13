@@ -21,6 +21,7 @@ from app.services.storage import (
     sha256_hex,
 )
 from app.api.schemas import InvoiceResponse, InvoiceListResponse, UploadResponse, FileInfo, InvoiceUpdate
+from app.services.invoice_rules import describe_missing, missing_lock_fields
 from app.services.pdf_parser import InvoiceParser
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
@@ -175,6 +176,8 @@ async def lock_invoice(
 
     Once locked, the invoice cannot be updated or deleted.
     This is critical for audit-safety and regulatory compliance.
+    Only complete invoices can be locked (see services/invoice_rules.py):
+    an incomplete one returns 422 listing the missing fields.
     """
     # Get the invoice
     invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
@@ -190,6 +193,13 @@ async def lock_invoice(
         raise HTTPException(
             status_code=400,
             detail=f"Invoice already locked at: {invoice.locked_at}"
+        )
+
+    missing = missing_lock_fields(invoice)
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cannot lock: missing {describe_missing(missing)}. Fill these in and save first.",
         )
 
     # Lock the invoice with current timestamp
@@ -377,10 +387,11 @@ async def delete_invoice(
     storage: Storage = Depends(get_storage),
 ):
     """
-    Delete an invoice and its associated stored file.
+    Delete an unlocked invoice and its associated stored file.
 
-    Cascade deletes related records (parse attempts, tags).
-    Physical file is also removed from disk.
+    Locked invoices are permanent audit records and cannot be deleted (400).
+    Parse attempts are removed with the invoice; the stored object is
+    removed after the database commit.
     """
     # Find the invoice
     invoice = db.query(Invoice).filter(Invoice.id == invoice_id).first()
@@ -389,6 +400,12 @@ async def delete_invoice(
         raise HTTPException(
             status_code=404,
             detail=f"Invoice {invoice_id} not found"
+        )
+
+    if invoice.locked_at is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Locked invoices cannot be deleted",
         )
 
     # Get the stored file before deleting

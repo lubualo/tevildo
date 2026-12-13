@@ -3,7 +3,9 @@ Pydantic schemas for API request/response models.
 """
 from datetime import date, datetime
 from typing import Optional, List
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.services.invoice_rules import missing_lock_fields
 
 class InvoiceResponse(BaseModel):
     """Response model for a single invoice."""
@@ -25,6 +27,12 @@ class InvoiceResponse(BaseModel):
     locked_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)  # Allows conversion from ORM models
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def missing_lock_fields(self) -> List[str]:
+        """Fields still required before this invoice can be locked."""
+        return missing_lock_fields(self)
 
 class InvoiceListResponse(BaseModel):
     """Response model for invoice list endpoint."""

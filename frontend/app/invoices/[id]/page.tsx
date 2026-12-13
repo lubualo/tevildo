@@ -25,6 +25,20 @@ CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
+AlertDialog,
+AlertDialogAction,
+AlertDialogCancel,
+AlertDialogContent,
+AlertDialogDescription,
+AlertDialogFooter,
+AlertDialogHeader,
+AlertDialogTitle,
+AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  LOCK_FIELD_LABELS,
+  formFromInvoice,
+  hasUnsavedChanges,
   invoiceFormSchema,
   type InvoiceFormData,
   type Invoice,
@@ -140,19 +154,7 @@ useEffect(() => {
         setInvoice(data);
 
         // Populate form with existing data
-        form.reset({
-        issue_date: data.issue_date || "",
-        invoice_type: data.invoice_type || "",
-        invoice_number: data.invoice_number || "",
-        client_name: data.client_name || "",
-        client_tax_id: data.client_tax_id || "",
-        currency: data.currency || "",
-        total_ars: data.total_ars?.toString() || "",
-        total_original: data.total_original?.toString() || "",
-        fx_rate: data.fx_rate?.toString() || "",
-        fx_source: data.fx_source || "",
-        notes: data.notes || "",
-        });
+        form.reset(formFromInvoice(data));
     } catch (err) {
         setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
@@ -222,6 +224,7 @@ const onSubmit = async (data: InvoiceFormData) => {
 
     const updatedInvoice: Invoice = await response.json();
     setInvoice(updatedInvoice);
+    form.reset(formFromInvoice(updatedInvoice)); // form now mirrors what is saved
     alert("Invoice saved successfully!");
     } catch (err) {
     setError(err instanceof Error ? err.message : "Failed to save invoice");
@@ -231,11 +234,8 @@ const onSubmit = async (data: InvoiceFormData) => {
 };
 
 // Lock invoice
+// Confirmed in the lock dialog, which shows exactly the saved values being locked
 const handleLock = async () => {
-    if (!confirm("Are you sure you want to lock this invoice? This action cannot be undone.")) {
-    return;
-    }
-
     try {
     setSaving(true);
     setError(null);
@@ -249,8 +249,7 @@ const handleLock = async () => {
     }
 
     const lockedInvoice: Invoice = await response.json();
-    setInvoice(lockedInvoice);
-    alert("Invoice locked successfully!");
+    setInvoice(lockedInvoice); // the page shows the lock badge and a read-only form
     } catch (err) {
     setError(err instanceof Error ? err.message : "Failed to lock invoice");
     } finally {
@@ -319,6 +318,33 @@ if (!invoice) {
 }
 
 const isLocked = invoice.locked_at !== null;
+// Lock acts on the saved invoice, so it is blocked while the form differs from it
+const unsaved = !isLocked && hasUnsavedChanges(form.watch(), invoice);
+const missingForLock = invoice.missing_lock_fields.map((field) => LOCK_FIELD_LABELS[field] ?? field);
+const lockBlockedReason = unsaved
+    ? "Save your changes first: locking uses the saved values."
+    : missingForLock.length > 0
+    ? `To lock, fill in and save: ${missingForLock.join(", ")}.`
+    : null;
+
+const formatAmount = (value: number | null, currency?: string) =>
+    value === null
+    ? "—"
+    : value.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + (currency ? ` ${currency}` : "");
+const formatDate = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
+const lockedValues: [string, string][] = [
+    ["Issue date", formatDate(invoice.issue_date)],
+    ["Type / number", `${invoice.invoice_type ?? "—"} · ${invoice.invoice_number ?? "—"}`],
+    ["Client", invoice.client_name ?? "—"],
+    ["Currency", invoice.currency ?? "—"],
+    ...(invoice.currency && invoice.currency !== "ARS"
+    ? ([
+        ["Original total", formatAmount(invoice.total_original, invoice.currency)],
+        ["Exchange rate", `${formatAmount(invoice.fx_rate)} (${formatDate(invoice.fx_date)})`],
+        ] as [string, string][])
+    : []),
+    ["Total (ARS)", formatAmount(invoice.total_ars, "ARS")],
+];
 
 return (
     <div className="container mx-auto p-8">
@@ -660,17 +686,58 @@ return (
                     <Button type="submit" disabled={saving}>
                     {saving ? "Saving..." : "Save"}
                     </Button>
-                    <Button type="button" onClick={handleLock} variant="destructive" disabled={saving}>
-                    Lock Invoice
-                    </Button>
+                    <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                        <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={saving || lockBlockedReason !== null}
+                        aria-describedby={lockBlockedReason ? "lock-blocked-reason" : undefined}
+                        >
+                        Lock Invoice
+                        </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                        <AlertDialogTitle>Lock this invoice permanently?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            These saved values will be locked. Locking is permanent: the
+                            invoice can&apos;t be edited or deleted afterwards, and it
+                            counts toward your Monotributo totals.
+                        </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm" data-testid="lock-summary">
+                        {lockedValues.map(([label, value]) => (
+                            <div key={label} className="contents">
+                            <dt className="text-muted-foreground">{label}</dt>
+                            <dd className="font-medium">{value}</dd>
+                            </div>
+                        ))}
+                        </dl>
+                        <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleLock}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                            Lock permanently
+                        </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                    </AlertDialog>
                 </>
                 )}
                 {isLocked && (
                 <p className="text-sm text-muted-foreground">
-                    Locked on: {new Date(invoice.locked_at!).toLocaleString()}
+                    Locked on: {new Date(invoice.locked_at!).toLocaleString("es-AR")}
                 </p>
                 )}
             </div>
+            {!isLocked && lockBlockedReason && (
+                <p id="lock-blocked-reason" className="text-sm text-muted-foreground">
+                {lockBlockedReason}
+                </p>
+            )}
             </form>
         </CardContent>
         </Card>

@@ -108,7 +108,7 @@ The browser only talks to the Next.js origin. `/api/*` is proxied to FastAPI by 
 2. `PARSED` - Successfully parsed by automated system
 3. `NEEDS_REVIEW` - Parsing ambiguous or missing fields, requires manual review
 
-Locking (`locked_at`) is separate from status and is irreversible.
+Locking (`locked_at`) is separate from status and is irreversible: a locked invoice can't be updated or deleted. Only complete invoices can be locked (`services/invoice_rules.py`: issue date, type, number, currency, ARS total; plus original total and FX rate for foreign currency). API responses expose `missing_lock_fields` so the UI shows the same rule.
 
 ### Data Model Critical Concepts
 
@@ -225,14 +225,16 @@ Cloud hosting (Phase 6) and ARCA integration (Phases 7-8) are planned; see `ROAD
 ## Working Agreement (applies to every task)
 
 ### Step 0 – Model & effort
-Before any work, recommend the model and effort level that fit the task: the most capable model with high effort for architecture, migrations, ARCA/fiscal logic and security; a lighter setup for mechanical edits. Claude cannot switch its own model, so state the recommendation and wait for the user to switch (`/model`) or confirm.
+Before any work, recommend the model and effort level that fit the task: the most capable model with high effort for architecture, migrations, ARCA/fiscal logic and security; a lighter setup for mechanical edits. Claude cannot switch its own model or effort, so state the recommendation and wait for the user to switch (`/model`, `/effort`) or confirm.
+
+The recommendation is made twice: for planning (before plan mode) and for implementation (in the plan). **After the plan is approved, stop before writing any code**: restate the recommended model and effort for implementation and wait until the user has switched or confirmed. Plan approval alone is not permission to start implementing.
 
 ### Step 1 – Plan mode
 Any non-trivial task (new feature, roadmap phase, schema change, refactor) starts in plan mode:
 1. Read this file, `ROADMAP.md` and the docs relevant to the task.
 2. Explore the affected code.
 3. Present a plan covering approach, files touched, migrations, tests and UX, plus any open questions.
-4. Implement only after the plan is approved.
+4. After approval, stop and ask the user to switch to the recommended model/effort (Step 0); implement only once they confirm.
 
 ### Engineering standards
 - **Design:** clear layering (API → services → models); business logic lives in services, not routers or components. Use small, explicit abstractions (e.g. a storage interface with local and cloud implementations) only where a second implementation exists or is planned. Favor composition and dependency injection (FastAPI `Depends`) over globals.

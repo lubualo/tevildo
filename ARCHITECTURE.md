@@ -113,8 +113,8 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 3. PDF parsing executed; every attempt is logged in `invoice_parse_attempt`
 4. If successful → `PARSED`
 5. If ambiguous/missing fields → `NEEDS_REVIEW`
-6. User confirms or edits extracted data
-7. Invoice locked for reporting (irreversible)
+6. User confirms or edits extracted data, and saves
+7. Invoice locked for reporting (irreversible: no edit, no delete). Only a complete, saved invoice can be locked; the confirmation shows the exact values being locked
 
 ---
 
