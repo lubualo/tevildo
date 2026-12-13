@@ -172,6 +172,6 @@ From then on every pushed branch gets a preview deployment and every merge to `m
 
 ## Verifying a deployment
 
-- **Build logs** (Vercel dashboard → Deployments → the build): Python 3.14, the `requirements.txt` install, and the migration step (`Migrating preview database <host>/<db>` then `Schema revision: … -> …` or `Schema up to date`).
+- **Build logs** (Vercel dashboard → Deployments → the build): Python 3.14, "Installing required dependencies from pyproject.toml" (the full list, alembic included), and the migration step (`Migrating preview database <host>/<db>` then `Schema revision: … -> …` or `Schema up to date`).
 - **Signed out:** `GET /api/invoices` returns 401; opening `/` redirects to `/login`. Previews also require your Vercel login first.
 - **Signed in:** dashboard loads; PDFs open; exports download.
