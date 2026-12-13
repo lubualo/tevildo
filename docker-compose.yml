@@ -1,20 +1,66 @@
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: tevildo-backend:dev
+  environment:
+    # Local-only credentials (prod uses Neon via Vercel env vars)
+    - DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo
+    - TEST_DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo_test
+    - TEVILDO_DATA_DIR=/app/data
+    - DEBUG=True
+  volumes:
+    # Bind mount for persistent data (invoice PDFs, legacy SQLite app.db)
+    - ./backend/data:/app/data
+    # Bind mounts for live code reloading during development
+    - ./backend/app:/app/app
+    - ./backend/alembic:/app/alembic
+    - ./backend/scripts:/app/scripts
+    - ./backend/tests:/app/tests
+    - ./backend/entrypoint.sh:/app/entrypoint.sh
+  working_dir: /app
+
 services:
+  postgres:
+    image: postgres:17
+    container_name: tevildo-postgres
+    environment:
+      - POSTGRES_USER=tevildo
+      - POSTGRES_PASSWORD=tevildo
+      - POSTGRES_DB=tevildo
+    ports:
+      # Bound to localhost only; 5433 avoids clashing with a host Postgres
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backend/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tevildo -d tevildo"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # One-shot: applies pending migrations, then exits. Migrations are an
+  # explicit step, never part of app startup (serverless-ready).
+  migrate:
+    <<: *backend-common
+    container_name: tevildo-migrate
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    <<: *backend-common
     container_name: tevildo-backend
     ports:
       - "8000:8000"
-    environment:
-      - TEVILDO_DATA_DIR=/app/data
-      - DEBUG=True
-    volumes:
-      # Bind mount for persistent data (SQLite DB + PDFs)
-      - ./backend/data:/app/data
-      # Bind mount for live code reloading during development
-      - ./backend/app:/app/app
-      - ./backend/alembic:/app/alembic
-      - ./backend/entrypoint.sh:/app/entrypoint.sh
-    working_dir: /app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+volumes:
+  postgres-data:

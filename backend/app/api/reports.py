@@ -278,7 +278,7 @@ To restore: Import the JSON files and copy PDFs to the data directory.
     output.seek(0)
 
     # Generate filename
-    company_slug = (user_settings.company_name if user_settings else "tevildo").lower().replace(" ", "-")
+    company_slug = ((user_settings.company_name if user_settings else None) or "tevildo").lower().replace(" ", "-")
     filename = f"{company_slug}-backup-{date.today().strftime('%Y-%m-%d')}.zip"
 
     return StreamingResponse(

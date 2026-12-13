@@ -1,7 +1,9 @@
 """
 Database connection and session management.
 
-Sets up SQLAlchemy engine for SQLite with proper configuration.
+The engine is built from settings.database_url (Postgres in every environment).
+SQLite is still supported by make_engine() because the one-time copy script
+(scripts/copy_sqlite_to_postgres.py) reads the legacy app.db.
 """
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -10,24 +12,31 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 from app.settings import settings
 
 
-# Create SQLAlchemy engine
-# connect_args required for SQLite threading
-engine = create_engine(
-    settings.database_url,
-    connect_args={"check_same_thread": False},  # Required for SQLite
-    echo=settings.debug,  # Log SQL queries when debug=True
-)
+def make_engine(url: str, echo: bool = False) -> Engine:
+    """Create an engine with the dialect-specific settings Tevildo relies on."""
+    if url.startswith("sqlite"):
+        engine = create_engine(url, echo=echo)
+
+        # SQLite has foreign keys disabled by default - enable them per connection.
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragma(dbapi_conn, connection_record):
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
+
+    return create_engine(
+        url,
+        echo=echo,
+        pool_pre_ping=True,
+        # DateTime columns are timezone-naive and hold UTC: pin the session
+        # timezone so aware datetimes are always converted to UTC on write.
+        connect_args={"options": "-c timezone=UTC"},
+    )
 
 
-# Enable foreign key constraints for SQLite
-# SQLite has foreign keys disabled by default - we must enable them!
-@event.listens_for(Engine, "connect")
-def set_sqlite_pragma(dbapi_conn, connection_record):
-    """Enable foreign key constraints on SQLite connections."""
-    cursor = dbapi_conn.cursor()
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.close()
-
+engine = make_engine(settings.database_url, echo=settings.debug)
 
 # Session factory for database transactions
 SessionLocal = sessionmaker(
@@ -47,11 +56,6 @@ def get_db():
     FastAPI dependency that provides a database session.
 
     Yields a session and ensures it's closed after the request.
-
-    Usage in FastAPI:
-        @app.get("/items")
-        def read_items(db: Session = Depends(get_db)):
-            return db.query(Item).all()
     """
     db = SessionLocal()
     try:

@@ -17,12 +17,9 @@ class Settings(BaseSettings):
     #   TEVILDO_DATA_DIR=/path/to/tevildo/backend/data
     tevildo_data_dir: Path = Path("/app/data")
 
-    # Database configuration
-    # SQLite URL is derived from data_dir
-    @property
-    def database_url(self) -> str:
-        """SQLite database URL."""
-        return f"sqlite:///{self.tevildo_data_dir / 'app.db'}"
+    # Database configuration (required, env: DATABASE_URL)
+    # Postgres via psycopg 3, e.g. postgresql+psycopg://user:pass@host:5432/db
+    database_url: str
 
     @property
     def invoices_dir(self) -> Path:
