@@ -4,10 +4,11 @@ upload -> read -> update -> lock -> usage -> exports -> delete rules.
 """
 import io
 import zipfile
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
+from app.services.windows import argentina_today
 from tests.conftest import minimal_pdf
 
 
@@ -46,7 +47,7 @@ def test_invoice_lifecycle(client, category_version):
     assert pdf.status_code == 200
     assert pdf.content.startswith(b"%PDF-")
 
-    issue = (date.today() - timedelta(days=10)).isoformat()
+    issue = (argentina_today() - timedelta(days=10)).isoformat()
     resp = client.put(f"/api/invoices/{invoice_id}", json={
         "issue_date": issue,
         "invoice_type": "E",
@@ -73,8 +74,9 @@ def test_invoice_lifecycle(client, category_version):
     assert client.post(f"/api/invoices/{invoice_id}/lock").status_code == 400
 
     usage = client.get("/api/monotributo/usage").json()
-    assert usage["invoice_count"] == 1
-    assert usage["rolling_12mo_total_ars"] == pytest.approx(1234567.80)
+    exclusion = usage["windows"]["exclusion"]
+    assert (exclusion["locked_count"], exclusion["locked_total_ars"]) == (1, "1234567.80")  # exact string
+    assert usage["exclusion"]["status"] == "safe"
     assert [c["category_letter"] for c in usage["categories"]] == list("ABCDEFGHIJK")
 
     excel = client.get("/api/reports/excel")
@@ -104,6 +106,36 @@ def test_settings_roundtrip(client):
     got = client.get("/api/settings").json()
     assert got["company_name"] == "Test SA"
     assert got["current_category"] == "D"
+
+
+def test_usage_counts_unlocked_invoices_as_pending(client, category_version):
+    invoice_id = _upload(client).json()["id"]
+    client.put(f"/api/invoices/{invoice_id}", json={
+        "issue_date": argentina_today().isoformat(), "total_ars": 500.25, "currency": "ARS",
+    })
+    usage = client.get("/api/monotributo/usage").json()
+    for window in ("exclusion", "current_recategorization"):
+        totals = usage["windows"][window]
+        assert (totals["locked_total_ars"], totals["pending_count"], totals["pending_total_ars"]) == (
+            "0.00", 1, "500.25"
+        )
+
+
+def test_usage_without_a_category_table_is_404(client):
+    assert client.get("/api/monotributo/usage").status_code == 404
+
+
+def test_activity_start_date_roundtrip_and_validation(client):
+    resp = client.put("/api/settings", json={"activity_start_date": "2026-02-02"})
+    assert resp.status_code == 200 and resp.json()["activity_start_date"] == "2026-02-02"
+    # Other updates leave it alone; an explicit null clears it
+    client.put("/api/settings", json={"company_name": "Test SA"})
+    assert client.get("/api/settings").json()["activity_start_date"] == "2026-02-02"
+    assert client.put("/api/settings", json={"activity_start_date": None}).json()["activity_start_date"] is None
+
+    tomorrow = (argentina_today() + timedelta(days=1)).isoformat()
+    for bad in (tomorrow, "1990-01-01", "02/02/2026"):
+        assert client.put("/api/settings", json={"activity_start_date": bad}).status_code == 422, bad
 
 
 def test_categories_current(client, category_version):

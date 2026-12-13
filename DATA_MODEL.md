@@ -134,9 +134,13 @@ Example:
 - `name = "2025-v1"`
 - `valid_from = 2025-08-01`
 - `valid_to = NULL`
-- `notes = "Vigente desde 1/08/2025 (ARCA)"`
+- `notes = "Valores de aplicación desde 1/08/2025 - ARCA"`
 
 This is **metadata**.
+
+`valid_from` comes from ARCA's page ("Valores de aplicación desde …"). A new version is created only when the **limits** change; the previous version's `valid_to` is set to the new `valid_from`, and an ARCA table that would start on or before the current one is refused. The table in force on a date is the version with the latest `valid_from` on or before it.
+
+Versions saved before Phase 6.5 took their **fetch date** as `valid_from` (the scraper looked for "Vigente desde", which ARCA no longer writes): locally `2025-v2` (2026-06-30) repeats `2025-v1`'s limits, `2025-v3` starts 2026-08-03 instead of 2026-08-01, and `2025-v4`/`2025-v5` repeat `2025-v3`. Versions are immutable, so they stay; the only effect is that 2026-08-01 and 2026-08-02 resolve to the February table, and no invoice falls on those days.
 
 ---
 
@@ -174,13 +178,41 @@ Once an invoice is **locked**:
 This is why invoices store:
 - `total_ars`
 - `fx_rate`, `fx_date`, `fx_source`
-- `category_version_id`
+- `category_version_id` (not set in practice: the table is looked up by issue date, see section 7)
 
 Even if regulations or FX providers change later, **historic reports remain correct**.
 
 ---
 
-## 7. Audit trail for parsing
+## 7. Monotributo windows (derived, never stored)
+
+The Annex of Ley 24.977 uses two windows. Tevildo computes both, in one place (`services/windows.py`, rules in `services/monotributo_status.py`), and every consumer uses them: the dashboard, the Excel and accountant ZIP, `copy_data` and `verify_deployment`. Windows only read invoice snapshots; nothing is written back.
+
+| Window | Rule | Dates (on 2026-12-13) |
+|---|---|---|
+| Exclusión (art. 20 a) | The 12 months before each new income, including it, against the **category K** limit of the table in force that day. Exceeding it excludes from the day it happens (art. 21). | 2025-12-14 → 2026-12-13 |
+| Recategorización en curso (art. 9) | The 12 calendar months ending at this semester's close (June 30 / December 31), due by August 5 / February 5. | 2026-01-01 → 2026-12-31 |
+| Última recategorización | The most recently closed semester. | 2025-07-01 → 2026-06-30 |
+
+- **Locked invoices only** make up a window's total; unlocked invoices inside it are reported as **pending** (count and amount), never added.
+- **Decimal** end to end: totals, percentages and headroom; the API sends money as decimal strings.
+- **Argentina's date** (`America/Argentina/Buenos_Aires`) decides "today", not the server's UTC clock.
+- **Annualization** (art. 12, ARCA FAQ 139425): with `user_settings.activity_start_date` set and fewer than 12 months of activity, a recategorization applies only after a full calendar semester (≥ 6 months, counting the start month), and the total is annualized as total ÷ months × 12. Annualized over K stays in K (FAQ 1256010).
+- **Alerts:** only the exclusion window raises warning (≥ 70 % of K) or danger (≥ 90 %, or any past invoice whose rolling total exceeded the K of the table in force at its issue date). Being over your own category mid-semester is information for the next recategorization (projected category, headroom), never an alert.
+- **Headroom** is the ARS that can still be invoiced in the window before a limit is passed (scaled by months ÷ 12 when annualized), rounded down.
+
+**Unconfirmed, pending the accountant** (implemented with the default shown):
+1. Rolling window edges: counted date to date (Código Civil y Comercial art. 6): on day D, from (D − 12 months) + 1 day to D, clamped to month ends. Alternative: the current month plus the 11 before it.
+2. Which table a recategorization uses: the one in force on the deadline (February 5 / August 5); for the semester in progress, today's table.
+3. Income dated by `issue_date`; the regime counts income when it accrues (devengado, Decreto 1/2010 per secondary sources).
+4. Annualization counts the start month as a whole month.
+5. Credit notes (not tracked yet): whether a cancelled sale drops out entirely (art. 3, "dejadas sin efecto") or nets on the credit note's date.
+
+Sources: Annex of Ley 24.977, arts. 3, 9, 12, 20 a), 21 (text per Leyes 26.565, 27.430 and 27.743; AFIP legal library); ARCA's exclusion and category pages; ARCA ABC FAQs 137860, 138012, 139264, 139425, 1256010 (checked 2026-12-13).
+
+---
+
+## 8. Audit trail for parsing
 
 ### `invoice_parse_attempt`
 Every parsing attempt is stored instead of overwritten.
@@ -201,7 +233,7 @@ This aligns with a **human-in-the-loop** workflow:
 
 ---
 
-## 8. Migrations (industry-style)
+## 9. Migrations (industry-style)
 
 Even though Tevildo is single-user, **migrations are mandatory**: one Alembic chain builds the dev, test and production databases (see `MIGRATIONS.md`).
 
@@ -224,7 +256,7 @@ This gives us the best of both worlds:
 
 ---
 
-## 9. Design principles summary
+## 10. Design principles summary
 
 - Portable conventions (born on SQLite, kept on Postgres)
 - Auditability > convenience

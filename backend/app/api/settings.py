@@ -2,17 +2,21 @@
 User settings API endpoints.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.settings import UserSettings
+from app.services.windows import argentina_today
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+# Monotributo exists since 1998 (Ley 24.977); earlier dates are typos
+EARLIEST_ACTIVITY_START = date(1998, 1, 1)
 
 
 # Pydantic schemas
@@ -22,6 +26,7 @@ class SettingsResponse(BaseModel):
     company_name: Optional[str] = None
     current_category: Optional[str] = None
     income_type: str
+    activity_start_date: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -29,10 +34,39 @@ class SettingsResponse(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
-    """User settings update schema."""
+    """User settings update schema (partial: only the fields sent change)."""
     company_name: Optional[str] = Field(None, max_length=255)
     current_category: Optional[str] = Field(None, pattern="^[A-K]$")
     income_type: Optional[str] = Field(None, pattern="^(services|goods)$")
+    # Sending null clears it
+    activity_start_date: Optional[date] = None
+
+    @field_validator("activity_start_date")
+    @classmethod
+    def activity_start_in_range(cls, value: Optional[date]) -> Optional[date]:
+        if value is not None and not (EARLIEST_ACTIVITY_START <= value <= argentina_today()):
+            raise ValueError(f"must be between {EARLIEST_ACTIVITY_START.isoformat()} and today")
+        return value
+
+
+def _response(settings: UserSettings) -> SettingsResponse:
+    return SettingsResponse(
+        id=settings.id,
+        company_name=settings.company_name,
+        current_category=settings.current_category,
+        income_type=settings.income_type,
+        activity_start_date=settings.activity_start_date,
+        created_at=settings.created_at.isoformat(),
+        updated_at=settings.updated_at.isoformat(),
+    )
+
+
+def _new_settings() -> UserSettings:
+    now = datetime.now(timezone.utc)
+    return UserSettings(
+        id=str(uuid.uuid4()), company_name=None, current_category=None, income_type="services",
+        created_at=now, updated_at=now,
+    )
 
 
 @router.get("", response_model=SettingsResponse)
@@ -46,27 +80,12 @@ async def get_settings(db: Session = Depends(get_db)):
     settings = db.query(UserSettings).first()
 
     if not settings:
-        # Create default settings
-        settings = UserSettings(
-            id=str(uuid.uuid4()),
-            company_name=None,
-            current_category=None,
-            income_type="services",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc)
-        )
+        settings = _new_settings()
         db.add(settings)
         db.commit()
         db.refresh(settings)
 
-    return SettingsResponse(
-        id=settings.id,
-        company_name=settings.company_name,
-        current_category=settings.current_category,
-        income_type=settings.income_type,
-        created_at=settings.created_at.isoformat(),
-        updated_at=settings.updated_at.isoformat()
-    )
+    return _response(settings)
 
 
 @router.put("", response_model=SettingsResponse)
@@ -82,35 +101,21 @@ async def update_settings(
     settings = db.query(UserSettings).first()
 
     if not settings:
-        # Create if doesn't exist
-        settings = UserSettings(
-            id=str(uuid.uuid4()),
-            company_name=update_data.company_name,
-            current_category=update_data.current_category,
-            income_type=update_data.income_type or "services",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc)
-        )
+        settings = _new_settings()
         db.add(settings)
-    else:
-        # Update existing
-        if update_data.company_name is not None:
-            settings.company_name = update_data.company_name
-        if update_data.current_category is not None:
-            settings.current_category = update_data.current_category
-        if update_data.income_type is not None:
-            settings.income_type = update_data.income_type
 
-        settings.updated_at = datetime.now(timezone.utc)
+    if update_data.company_name is not None:
+        settings.company_name = update_data.company_name
+    if update_data.current_category is not None:
+        settings.current_category = update_data.current_category
+    if update_data.income_type is not None:
+        settings.income_type = update_data.income_type
+    if "activity_start_date" in update_data.model_fields_set:
+        start = update_data.activity_start_date
+        settings.activity_start_date = start.isoformat() if start else None
 
+    settings.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(settings)
 
-    return SettingsResponse(
-        id=settings.id,
-        company_name=settings.company_name,
-        current_category=settings.current_category,
-        income_type=settings.income_type,
-        created_at=settings.created_at.isoformat(),
-        updated_at=settings.updated_at.isoformat()
-    )
+    return _response(settings)

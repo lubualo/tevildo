@@ -28,8 +28,9 @@ Audit-safety guarantees:
   SHA-256, and every uploaded object is read back and re-hashed. A failed run
   leaves at most verified PDFs behind; running it again completes cleanly.
 - All rows are inserted in one transaction, which commits only if every row of
-  every table, the all-time and rolling 12-month locked totals, and every PDF
-  read back through the target storage match the source.
+  every table, the all-time locked total and the locked total of every
+  Monotributo window (services/windows.py), and every PDF read back through
+  the target storage match the source.
 """
 import argparse
 import getpass
@@ -55,7 +56,7 @@ from app.services.storage import (
     StorageNotFound,
     sha256_hex,
 )
-from app.services.usage import rolling_window
+from app.services.windows import argentina_today, invoices_between, monotributo_windows, window_totals
 from app.settings import normalize_postgres_url
 
 TABLES = Base.metadata.sorted_tables  # FK-dependency order
@@ -100,20 +101,17 @@ def _stored_files(conn: Connection) -> list[dict]:
     return [dict(r) for r in conn.execute(select(table).order_by(table.c.relative_path)).mappings()]
 
 
-def locked_totals(conn: Connection, today: date) -> tuple[Decimal, Decimal]:
-    """(all-time, rolling 12-month) ARS total of locked invoices."""
-    date_from, date_to = rolling_window(today)
-    locked = Invoice.locked_at.isnot(None)
-    total = func.coalesce(func.sum(Invoice.total_ars), 0)
-    all_time = conn.execute(select(total).where(locked)).scalar()
-    rolling = conn.execute(
-        select(total).where(
-            locked,
-            Invoice.issue_date >= date_from.isoformat(),
-            Invoice.issue_date <= date_to.isoformat(),
-        )
+def locked_totals(conn: Connection, today: date) -> dict[str, Decimal]:
+    """ARS total of locked invoices: all time, and per Monotributo window (by its label)."""
+    all_time = conn.execute(
+        select(func.coalesce(func.sum(Invoice.total_ars), 0)).where(Invoice.locked_at.isnot(None))
     ).scalar()
-    return Decimal(str(all_time)).quantize(CENTS), Decimal(str(rolling)).quantize(CENTS)
+    totals = {"all-time": Decimal(all_time).quantize(CENTS)}
+    windows = monotributo_windows(today)
+    rows = conn.execute(invoices_between(*windows.span)).all()
+    for window in windows.all():
+        totals[window.label] = window_totals(window, rows).locked_total.quantize(CENTS)
+    return totals
 
 
 def check_schema(source: Connection, target: Connection) -> None:
@@ -143,8 +141,7 @@ class Preflight:
     files: int = 0
     file_bytes: int = 0
     already_in_target: int = 0
-    locked_total: Decimal = Decimal(0)
-    rolling_total: Decimal = Decimal(0)
+    locked_totals: dict[str, Decimal] = field(default_factory=dict)  # all-time and per window
 
     @property
     def ok(self) -> bool:
@@ -217,7 +214,7 @@ def preflight(
     check_invoices(source, report)
     check_source_pdfs(source, source_storage, report)
     check_target_storage(source, target_storage, report)
-    report.locked_total, report.rolling_total = locked_totals(source, today)
+    report.locked_totals = locked_totals(source, today)
     return report
 
 
@@ -276,9 +273,9 @@ def verify(source: Connection, target: Connection, target_storage: Storage, toda
                 problems.append(f"{table.name} {key}: columns differ: {', '.join(changed)}")
 
     src_totals, dst_totals = locked_totals(source, today), locked_totals(target, today)
-    for label, src_total, dst_total in zip(("all-time", "rolling 12-month"), src_totals, dst_totals):
-        if src_total != dst_total:
-            problems.append(f"{label} locked total differs: source={src_total} target={dst_total}")
+    for label, src_total in src_totals.items():
+        if src_total != dst_totals[label]:
+            problems.append(f"{label} locked total differs: source={src_total} target={dst_totals[label]}")
 
     for sf in _stored_files(target):
         try:
@@ -377,8 +374,8 @@ def confirm(target_host: str) -> bool:
 def print_preflight(report: Preflight) -> None:
     print(f"  invoices: {report.invoices} ({report.locked} locked)")
     print(f"  PDFs: {report.files} ({report.file_bytes / 1024:.0f} KB), already in target storage: {report.already_in_target}")
-    print(f"  locked total (all time): ARS {report.locked_total:,}")
-    print(f"  locked total (rolling 12 months): ARS {report.rolling_total:,}")
+    for label, total in report.locked_totals.items():
+        print(f"  locked total, {label}: ARS {total:,}")
     for note in report.notes:
         print(f"  note: {note}")
     for problem in report.problems:
@@ -401,7 +398,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    today = date.today()
+    today = argentina_today()
     try:
         if not args.source_url:
             raise CopyError("no source database: pass --source-url or set SOURCE_DATABASE_URL")
@@ -423,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
             problems = verify_only(source_engine, target_engine, target_storage, today)
             if problems:
                 raise CopyError("source and target differ:\n  - " + "\n  - ".join(problems))
-            print("OK: every row, both locked totals and every PDF match.")
+            print("OK: every row, every locked total and every PDF match.")
             return 0
 
         print("\nPre-flight (read-only)...")

@@ -12,8 +12,11 @@ Checks:
 - Signed out: API routes answer 401, pages redirect to /login.
 - Signed in: the same invoices with the same fields (amounts, FX snapshot,
   lock timestamps); every PDF downloads with its recorded SHA-256; the
-  rolling 12-month total and count; the current category table; the Excel,
-  accountant ZIP and backup exports (same PDFs, nothing listed as missing).
+  Monotributo status (every window's totals, counts and pending invoices,
+  exclusion vs K, recategorization projections, activity start date), computed
+  locally by the same service and compared field by field; the current
+  category table; the Excel summary blocks, the accountant ZIP (the windows'
+  locked invoices) and the backup (same PDFs, nothing listed as missing).
 - After logout the session no longer works.
 
 The usage endpoint creates the settings row when it is missing, so it is only
@@ -38,8 +41,11 @@ from sqlalchemy import select
 from sqlalchemy.engine import Connection
 
 from app.database import engine
-from app.models import Invoice, MonotributoCategoryLimit, MonotributoCategoryVersion, StoredFile, UserSettings
-from app.services.usage import rolling_window
+from app.models import Invoice, MonotributoCategoryLimit, MonotributoCategoryVersion, StoredFile
+from app.services.excel_report import SUMMARY_SHEET
+from app.services.monotributo_status import MonotributoStatus, load_status, status_to_json
+from app.services.report_summary import NOT_APPLICABLE, status_summary
+from app.services.windows import argentina_today
 from app.settings import settings
 
 TIMEOUT_SECONDS = 60
@@ -67,10 +73,8 @@ class Result:
 class Expected:
     invoices: dict[str, dict]  # invoice id -> row
     sha256: dict[str, str]  # invoice id -> stored_file.sha256
-    rolling_ids: set[str]  # locked invoices inside the rolling window
-    rolling_total: Decimal
-    company_name: str | None
-    current_category: str | None
+    status: MonotributoStatus  # computed locally by the service the deployment runs
+    export_ids: set[str]  # locked invoices inside the Monotributo windows (Excel, accountant ZIP)
     category_version: dict | None  # {"name", "valid_from"} of the current version
     category_limits: dict[str, tuple[Decimal, Decimal]] = field(default_factory=dict)
 
@@ -83,14 +87,14 @@ def _decimal(value, scale: int) -> Decimal | None:
 
 def load_expected(conn: Connection, today: date) -> Expected:
     """Everything a deployment should show, read from the local database."""
-    date_from, date_to = rolling_window(today)
     rows = {r["id"]: dict(r) for r in conn.execute(select(Invoice.__table__)).mappings()}
     files = {r["id"]: r["sha256"] for r in conn.execute(select(StoredFile.id, StoredFile.sha256)).mappings()}
-    rolling = {
+    status = load_status(conn, today)
+    date_from, date_to = (d.isoformat() for d in status.windows.span)
+    export_ids = {
         i for i, r in rows.items()
-        if r["locked_at"] is not None and r["issue_date"] and date_from.isoformat() <= r["issue_date"] <= date_to.isoformat()
+        if r["locked_at"] is not None and r["issue_date"] and date_from <= r["issue_date"] <= date_to
     }
-    user = conn.execute(select(UserSettings.__table__)).mappings().first()
     version = conn.execute(
         select(MonotributoCategoryVersion.__table__)
         .where(MonotributoCategoryVersion.valid_to.is_(None))
@@ -107,10 +111,8 @@ def load_expected(conn: Connection, today: date) -> Expected:
     return Expected(
         invoices=rows,
         sha256={i: files.get(r["stored_file_id"]) for i, r in rows.items()},
-        rolling_ids=rolling,
-        rolling_total=sum((_decimal(rows[i]["total_ars"], 2) or Decimal(0) for i in rolling), Decimal(0)),
-        company_name=user["company_name"] if user else None,
-        current_category=user["current_category"] if user else None,
+        status=status,
+        export_ids=export_ids,
         category_version={"name": version["name"], "valid_from": version["valid_from"]} if version else None,
         category_limits=limits,
     )
@@ -147,6 +149,55 @@ def compare_invoices(exp: Expected, api_invoices: list[dict]) -> list[str]:
         diffs = compare_invoice(exp.invoices[inv_id], actual[inv_id])
         if diffs:
             problems.append(f"{exp.invoices[inv_id]['invoice_number'] or inv_id}: {', '.join(diffs)} differ")
+    return problems
+
+
+def json_differences(expected, actual, path: str = "") -> list[str]:
+    """Paths of the leaves that differ between two JSON values."""
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        diffs = []
+        for key in sorted(expected.keys() | actual.keys()):
+            sub = f"{path}.{key}" if path else key
+            if key not in expected or key not in actual:
+                diffs.append(sub)
+            else:
+                diffs += json_differences(expected[key], actual[key], sub)
+        return diffs
+    if isinstance(expected, list) and isinstance(actual, list) and len(expected) == len(actual):
+        return [d for i, (e, a) in enumerate(zip(expected, actual)) for d in json_differences(e, a, f"{path}[{i}]")]
+    return [] if expected == actual else [path]
+
+
+def _summary_value(value, kind: str):
+    """A Summary cell (or an expected SummaryRow value) in comparable form."""
+    if value is None or value == NOT_APPLICABLE:
+        return NOT_APPLICABLE
+    if kind in ("money", "percent"):
+        return Decimal(str(value)).quantize(CENTS)
+    if kind == "int":
+        return int(value)
+    return str(value)
+
+
+def excel_summary_differences(status: MonotributoStatus, sheet_rows: list[tuple]) -> list[str]:
+    """Compare the workbook's Summary blocks with the blocks computed locally."""
+    cells = [(row[0], row[1] if len(row) > 1 else None) for row in sheet_rows]
+    problems = []
+    for block in status_summary(status):
+        titles = [i for i, (a, _) in enumerate(cells) if a == block.title]
+        if not titles:
+            problems.append(f"missing block {block.title!r}")
+            continue
+        found = {}
+        for label, value in cells[titles[0] + 1:]:
+            if label is None:
+                break
+            found[label] = value
+        for row in block.rows:
+            want = _summary_value(row.value, row.kind)
+            got = _summary_value(found.get(row.label), row.kind) if row.label in found else "(missing)"
+            if got != want:
+                problems.append(f"{block.title} / {row.label}: deployment={got} local={want}")
     return problems
 
 
@@ -203,24 +254,14 @@ def check_invoices(client: httpx.Client, exp: Expected) -> list[Result]:
 
 
 def check_usage(client: httpx.Client, exp: Expected) -> Result:
+    windows = exp.status.windows
+    totals = {w.title: exp.status.totals[w.key].locked_total for w in windows.all()}
+    name = "Monotributo status: " + ", ".join(f"{title} ARS {total:,.2f}" for title, total in totals.items())
     resp = client.get("/api/monotributo/usage")
     if resp.status_code != 200:
-        return Result("rolling 12-month usage", False, f"HTTP {resp.status_code}")
-    body = resp.json()
-    got = {
-        "total": _decimal(body["rolling_12mo_total_ars"], 2),
-        "count": body["invoice_count"],
-        "category": body["current_category"],
-        "company": body["company_name"],
-    }
-    want = {
-        "total": exp.rolling_total.quantize(CENTS),
-        "count": len(exp.rolling_ids),
-        "category": exp.current_category,
-        "company": exp.company_name,
-    }
-    diffs = [f"{k}: deployment={got[k]} local={want[k]}" for k in want if got[k] != want[k]]
-    return Result(f"rolling 12-month usage: ARS {want['total']:,} from {want['count']} invoices", not diffs, "; ".join(diffs))
+        return Result(name, False, f"HTTP {resp.status_code}")
+    diffs = json_differences(status_to_json(exp.status), resp.json())
+    return Result(name, not diffs, "differs: " + ", ".join(diffs))
 
 
 def check_categories(client: httpx.Client, exp: Expected) -> Result:
@@ -248,15 +289,17 @@ def check_exports(client: httpx.Client, exp: Expected) -> list[Result]:
     results = []
     excel = client.get("/api/reports/excel")
     if excel.status_code == 200:
-        summary = {row[0]: row[1] for row in load_workbook(io.BytesIO(excel.content))["Summary"].iter_rows(values_only=True) if row[0]}
-        total, count = _decimal(summary.get("Total Invoiced (ARS):"), 2), summary.get("Invoice Count:")
-        ok = total == exp.rolling_total.quantize(CENTS) and count == len(exp.rolling_ids)
-        results.append(Result("Excel report: same total and count", ok, f"total={total} count={count}"))
+        workbook = load_workbook(io.BytesIO(excel.content))
+        problems = excel_summary_differences(exp.status, list(workbook[SUMMARY_SHEET].iter_rows(values_only=True)))
+        listed = sum(1 for row in workbook["Invoices"].iter_rows(min_row=2, values_only=True) if row[1])
+        if listed != len(exp.export_ids):
+            problems.append(f"{listed} invoices listed, expected {len(exp.export_ids)}")
+        results.append(Result("Excel report: same windows and invoices", not problems, "; ".join(problems)))
     else:
         results.append(Result("Excel report", False, f"HTTP {excel.status_code}"))
 
     for name, path, ids in (
-        ("accountant ZIP", "/api/reports/zip", exp.rolling_ids),
+        ("accountant ZIP", "/api/reports/zip", exp.export_ids),
         ("full backup", "/api/reports/backup", set(exp.invoices)),
     ):
         resp = client.get(path)
@@ -324,8 +367,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     with engine.connect() as conn:
-        exp = load_expected(conn, date.today())
-    print(f"Local:  {len(exp.invoices)} invoices, rolling 12-month total ARS {exp.rolling_total.quantize(CENTS):,}")
+        exp = load_expected(conn, argentina_today())
+    print(f"Local:  {len(exp.invoices)} invoices")
+    for window in exp.status.windows.all():
+        print(f"        {window.label}: ARS {exp.status.totals[window.key].locked_total:,.2f}")
     print(f"Target: {args.url}")
     password = getpass.getpass(f"Password for {args.username} on the deployment (input hidden): ")
 

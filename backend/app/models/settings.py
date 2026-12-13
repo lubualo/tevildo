@@ -33,6 +33,10 @@ class UserSettings(Base):
         # Validate income_type is services or goods
     )
 
+    # Start of the Monotributo activity (ISO-8601 YYYY-MM-DD): with less than
+    # 12 months of activity, recategorization annualizes income (Annex art. 12)
+    activity_start_date = Column(String, nullable=True)
+
     # Timestamps
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))

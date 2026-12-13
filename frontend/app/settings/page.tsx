@@ -21,6 +21,7 @@ export default function SettingsPage() {
   // Form state
   const [companyName, setCompanyName] = useState("");
   const [incomeType, setIncomeType] = useState<"services" | "goods">("services");
+  const [activityStart, setActivityStart] = useState("");
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -34,6 +35,7 @@ export default function SettingsPage() {
         setSettings(data);
         setCompanyName(data.company_name || "");
         setIncomeType(data.income_type);
+        setActivityStart(data.activity_start_date || "");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unknown error");
       } finally {
@@ -56,6 +58,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           company_name: companyName || null,
           income_type: incomeType,
+          activity_start_date: activityStart || null,
         }),
       });
 
@@ -184,6 +187,22 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            <div className="pt-4 border-t">
+              <Label htmlFor="activity_start_date">Inicio de actividad (alta en Monotributo)</Label>
+              <p className="text-sm text-muted-foreground mb-2" id="activity_start_help">
+                With less than 12 months of activity, ARCA annualizes your income at each recategorization
+                (once a full calendar semester has passed). Leave empty if you have 12 months or more.
+              </p>
+              <Input
+                id="activity_start_date"
+                type="date"
+                aria-describedby="activity_start_help"
+                value={activityStart}
+                onChange={(e) => setActivityStart(e.target.value)}
+                className="w-48"
+              />
+            </div>
+
             {settings?.current_category && (
               <div className="pt-4 border-t">
                 <Label>Current Category</Label>
@@ -225,7 +244,7 @@ export default function SettingsPage() {
                   {exporting === "excel" ? "Preparing Excel..." : "Download Excel Report"}
                 </Button>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Summary spreadsheet with invoices and monthly breakdown (last 12 months, locked only)
+                  Monotributo windows (exclusión, recategorizaciones) with their locked invoices and monthly breakdown
                 </p>
               </div>
 
@@ -239,7 +258,7 @@ export default function SettingsPage() {
                   {exporting === "zip" ? "Preparing ZIP..." : "Download ZIP with PDFs"}
                 </Button>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Invoice PDFs grouped by month + Excel report (last 12 months, locked only)
+                  PDFs of the windows&apos; locked invoices grouped by month + Excel report
                 </p>
               </div>
 

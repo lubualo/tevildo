@@ -226,7 +226,7 @@ make copy-data                       # same report, then type the target host to
 make copy-data args="--verify-only"  # independent re-check, writes nothing
 ```
 
-The copy uploads PDFs first (write-once; each one is read back and re-hashed), then inserts every row in one transaction that commits only if every row, the all-time and rolling 12-month locked totals, and every PDF read through the target storage match the source. If it fails, nothing is committed; PDFs already uploaded are verified and reused on the next run.
+The copy uploads PDFs first (write-once; each one is read back and re-hashed), then inserts every row in one transaction that commits only if every row, the all-time locked total and the locked total of every Monotributo window, and every PDF read through the target storage match the source. If it fails, nothing is committed; PDFs already uploaded are verified and reused on the next run.
 
 Rehearse on preview first (reset it, copy, check in the browser, reset it again), then run it against production.
 
@@ -248,9 +248,9 @@ make verify-prod url=https://tevildo.vercel.app user=<production username>
 
 `user` defaults to the local `TEVILDO_USERNAME`; pass it when production uses another username. It asks for the deployment's password (hidden) and checks:
 - **signed out:** API routes answer 401 and `/`, `/invoices`, `/settings` redirect to `/login`;
-- **signed in:** the same invoices with identical fields (amounts, FX snapshot, lock timestamps), every PDF downloaded and matched against its SHA-256, the rolling 12-month total and count, the current category table, and the Excel, accountant ZIP and backup exports (same PDFs, none listed as missing);
+- **signed in:** the same invoices with identical fields (amounts, FX snapshot, lock timestamps), every PDF downloaded and matched against its SHA-256, the Monotributo status computed locally by the same service and compared field by field (every window's totals, counts and pending invoices, exclusion vs K, the recategorization projections, the activity start date), the current category table, the Excel summary blocks, and the accountant ZIP (the windows' locked invoices) and backup exports (same PDFs, none listed as missing);
 - **after logout:** the session no longer works.
 
-It exits non-zero on any difference. The usage endpoint (which creates the settings row) is only called once the invoices match, so running it too early can't block the copy.
+It exits non-zero on any difference. Settings are part of the status, so set the same activity start date (Settings) on both sides first. The usage endpoint (which creates the settings row) is only called once the invoices match, so running it too early can't block the copy.
 
 Production's domain isn't behind Vercel's login (Standard Protection covers previews and deployment URLs only), so it works there directly. Previews are: to check one, enable "Protection Bypass for Automation" in the project settings and export the secret as `VERCEL_AUTOMATION_BYPASS_SECRET` before running it; the script sends it as the `x-vercel-protection-bypass` header.

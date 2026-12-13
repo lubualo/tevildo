@@ -3,7 +3,7 @@ scripts/verify_deployment.py: comparison helpers (unit) and the full check
 run against the API through TestClient (Next.js page redirects are faked
 with httpx.MockTransport, since the test app has no frontend).
 """
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -12,6 +12,8 @@ import pytest
 
 from app.main import app
 from app.models import Invoice, StoredFile
+from app.services.monotributo_status import Profile, build_status
+from app.services.windows import argentina_today
 from app.settings import settings
 from scripts import verify_deployment as vd
 from tests.conftest import TEST_PASSWORD, TEST_USERNAME, minimal_pdf
@@ -45,10 +47,19 @@ def test_invoice_differences_are_named(changes, field):
 
 
 def test_missing_and_extra_invoices_are_reported():
-    exp = vd.Expected(invoices={"a": ROW}, sha256={}, rolling_ids=set(), rolling_total=Decimal(0),
-                      company_name=None, current_category=None, category_version=None)
+    status = build_status(argentina_today(), Profile(None, None, "services", None), [], [])
+    exp = vd.Expected(invoices={"a": ROW}, sha256={}, status=status, export_ids=set(), category_version=None)
     problems = vd.compare_invoices(exp, [{**API, "id": "b", "invoice_number": "00002-00000099"}])
     assert problems == ["missing on the deployment: 00002-00000011", "only on the deployment: 00002-00000099"]
+
+
+def test_json_differences_name_the_paths():
+    expected = {"windows": {"exclusion": {"locked_total_ars": "1.00", "locked_count": 1}}, "x": [1, 2]}
+    actual = {"windows": {"exclusion": {"locked_total_ars": "2.00", "locked_count": 1}}, "x": [1, 3], "extra": 0}
+    assert vd.json_differences(expected, actual) == [
+        "extra", "windows.exclusion.locked_total_ars", "x[1]",
+    ]
+    assert vd.json_differences(expected, expected) == []
 
 
 def _pages_client(status: int, location: str | None) -> httpx.Client:
@@ -84,7 +95,7 @@ def _seed(client) -> list[str]:
                            files={"file": ("t.pdf", minimal_pdf(f"verify {n}"), "application/pdf")})
         inv_id = resp.json()["id"]
         client.put(f"/api/invoices/{inv_id}", json={
-            "issue_date": (date.today() - timedelta(days=10 * n)).isoformat(), "invoice_type": "E",
+            "issue_date": (argentina_today() - timedelta(days=10 * n)).isoformat(), "invoice_type": "E",
             "invoice_number": f"00002-0000000{n}", "client_name": "Deel Inc", "currency": "USD",
             "total_original": 1175.00, "fx_rate": 1605.0, "total_ars": 1885875.00,
         })
@@ -101,7 +112,7 @@ def seeded(client, db_session, category_version, monkeypatch):
     ids = _seed(client)
     client.cookies.clear()
     monkeypatch.setattr(vd, "check_pages", lambda c: [])  # no frontend in the test app
-    return ids, vd.load_expected(db_session.connection(), date.today())
+    return ids, vd.load_expected(db_session.connection(), argentina_today())
 
 
 def test_matching_deployment_passes_every_check(seeded, client):
@@ -111,7 +122,8 @@ def test_matching_deployment_passes_every_check(seeded, client):
 
     assert [r for r in results if not r.ok] == []
     names = [r.name for r in results]
-    assert "rolling 12-month usage: ARS 3,771,750.00 from 2 invoices" in names
+    assert any(n.startswith("Monotributo status: Exclusión: últimos 12 meses ARS 3,771,750.00") for n in names)
+    assert "Excel report: same windows and invoices" in names
     assert "accountant ZIP: 2 PDFs, none missing" in names
     assert "full backup: 3 PDFs, none missing" in names
     assert names[-1] == "after logout: GET /api/invoices"
@@ -132,7 +144,22 @@ def test_changed_value_fails_and_skips_usage(seeded, client, db_session):
     failed = {r.name: r.detail for r in results if not r.ok}
     assert "total_ars differ" in failed["invoices: 3 with identical fields"]
     assert "usage, categories, exports" in failed
-    assert not any(r.name.startswith("rolling") for r in results)
+    assert not any(r.name.startswith("Monotributo status") for r in results)
+
+
+def test_different_monotributo_status_fails_usage_and_excel(seeded, client):
+    _, exp = seeded
+    client.post("/api/auth/login", json={"username": TEST_USERNAME, "password": TEST_PASSWORD})
+    # The deployment has another activity start date than the local data
+    start = (argentina_today() - timedelta(days=200)).isoformat()
+    assert client.put("/api/settings", json={"activity_start_date": start}).status_code == 200
+    client.cookies.clear()
+
+    results = vd.run_checks(client, exp, TEST_USERNAME, TEST_PASSWORD)
+
+    failed = {r.name.split(":")[0]: r.detail for r in results if not r.ok}
+    assert "activity_start_date" in failed["Monotributo status"]
+    assert "Meses de actividad" in failed["Excel report"]
 
 
 def test_tampered_pdf_fails(seeded, client, db_session):

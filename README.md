@@ -13,7 +13,7 @@ It helps prevent category overruns by keeping a precise, auditable record of inv
 
 - Store issued invoices (PDFs)
 - Automatically parse key data from invoices
-- Track annual / rolling 12-month income
+- Track income in the windows ARCA uses (recategorización and exclusión)
 - Monitor Monotributo category limits
 - Persist exchange rate **per invoice**
 - Generate Excel + ZIP reports for accountants
@@ -89,13 +89,12 @@ Each invoice persists:
   - Category name
   - Annual ARS limit
   - Validity dates
-- Invoices reference the category table version active at issue time
+- Each invoice is judged against the category table in force at its issue date
 
 Computed metrics:
-- Annual / rolling 12-month total
-- Category usage percentage
-- Remaining margin
-- Visual traffic-light status
+- Exclusión: rolling 12-month total against the category K limit (the only traffic-light alert)
+- Recategorización: the semester window in progress and the last closed one, with projected category, annualization under 12 months of activity, and headroom
+- Pending (unlocked) invoices shown apart from the audited totals
 
 ---
 
@@ -174,7 +173,7 @@ Key commands:
 
 ### Project Status
 
-Phases 0–6 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, a cloud-ready backend, and the deployment: Tevildo runs at https://tevildo.vercel.app on free tiers (Vercel with Next.js and FastAPI on one domain in region `gru1`, Neon Postgres, private Vercel Blob), with migrations in the deploy build and the data moved by a verified one-time copy. See [DEPLOY.md](DEPLOY.md). Next up: ARCA connectivity (Phase 7).
+Phases 0–6 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, a cloud-ready backend, and the deployment: Tevildo runs at https://tevildo.vercel.app on free tiers (Vercel with Next.js and FastAPI on one domain in region `gru1`, Neon Postgres, private Vercel Blob), with migrations in the deploy build and the data moved by a verified one-time copy. See [DEPLOY.md](DEPLOY.md). Phase 6.5 shows the Monotributo windows as ARCA computes them (recategorización and exclusión; the window edges await the accountant's confirmation). Next up: ARCA connectivity (Phase 7).
 
 See [ROADMAP.md](ROADMAP.md) for detailed progress.
 

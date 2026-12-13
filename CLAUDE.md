@@ -132,6 +132,8 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - `services/pdf_parser.py` - Extracts structured data from invoice PDFs (best-effort, not authoritative); takes bytes or a path
 - `services/storage.py` - `Storage` protocol with `LocalStorage` and `BlobStorage`; write-once objects, SHA-256 verified on every read (`read_verified`)
 - `services/arca_scraper.py` - Parses ARCA's public Monotributo category table
+- `services/windows.py` - The Monotributo windows (exclusión: rolling 12 months; recategorización: closed semesters) and Argentina's date; every report gets its windows here
+- `services/monotributo_status.py` - Windows judged against the category tables (exclusion vs K, projected category, annualization, headroom); used by the usage endpoint, exports, `copy_data` and `verify_deployment`
 - `services/excel_report.py`, `services/zip_export.py` - Accountant exports
 - `app/auth.py` - Credential check (argon2), signed session cookie (itsdangerous)
 
@@ -140,6 +142,7 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - Category tables (`monotributo_category_version`) are **immutable once created**
 - New regulatory changes create new versions, never modify existing ones
 - Calculations always reference the invoice issue date and the category table valid at that time
+- Two windows (DATA_MODEL.md §7): exclusión (rolling, against category K: the only warning/danger) and recategorización (12 closed months at each June 30 / December 31: projected category, information only). Locked invoices make the totals; unlocked ones are pending. Window edges are unconfirmed pending the accountant
 - Split into two tables:
   - `monotributo_category_version` - version metadata (name, validity period)
   - `monotributo_category_limit` - actual limits per category within a version

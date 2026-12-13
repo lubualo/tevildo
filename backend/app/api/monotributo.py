@@ -2,21 +2,19 @@
 Monotributo API endpoints.
 """
 import logging
-from typing import List
-from datetime import datetime, timezone, date
-from decimal import Decimal
 import uuid
+from datetime import datetime, timezone
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import func
 
 from app.database import get_db
 from app.models.monotributo import MonotributoCategoryVersion, MonotributoCategoryLimit
-from app.models.invoice import Invoice
 from app.models.settings import UserSettings
 from app.services.arca_scraper import ARCAScraper
-from app.services.usage import rolling_window
+from app.services.monotributo_status import load_status, status_to_json
+from app.services.windows import argentina_today
 
 logger = logging.getLogger(__name__)
 
@@ -84,17 +82,40 @@ async def get_current_categories(db: Session = Depends(get_db)):
     }
 
 
+def _add_version(db: Session, name: str, version_info: dict, categories: List[dict]) -> MonotributoCategoryVersion:
+    now = datetime.now(timezone.utc)
+    version = MonotributoCategoryVersion(
+        id=str(uuid.uuid4()),
+        name=name,
+        valid_from=version_info["valid_from"],
+        valid_to=None,
+        notes=version_info["notes"],
+        created_at=now,
+    )
+    db.add(version)
+    for cat_data in categories:
+        db.add(MonotributoCategoryLimit(id=str(uuid.uuid4()), version_id=version.id, **cat_data, created_at=now))
+    return version
+
+
+def _next_version_name(db: Session, current: MonotributoCategoryVersion) -> str:
+    # "2025-v1" -> "2025-v2"
+    parts = current.name.split("-v")
+    if len(parts) == 2 and parts[1].isdigit():
+        return f"{parts[0]}-v{int(parts[1]) + 1}"
+    return f"2025-v{db.query(MonotributoCategoryVersion).count() + 1}"
+
+
 @router.post("/categories/update")
 async def update_categories_from_arca(db: Session = Depends(get_db)):
     """
     Update Monotributo categories from ARCA website.
 
     - Scrapes current data from ARCA
-    - Compares with existing current version
-    - Creates new version if data has changed
-    - Returns status and details about the update
+    - Creates a new version only when the limits changed; the previous one
+      ends where the new one starts (ARCA's "Valores de aplicación desde")
+    - Category versions are immutable otherwise
     """
-    # Scrape fresh data from ARCA
     scraper = ARCAScraper()
     try:
         scraped_data = scraper.scrape()
@@ -105,8 +126,8 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
             status_code=502,
             detail="Could not fetch category data from ARCA. Please try again later."
         )
+    version_info, categories = scraped_data["version_info"], scraped_data["categories"]
 
-    # Get current version from database
     current_version = (
         db.query(MonotributoCategoryVersion)
         .filter(MonotributoCategoryVersion.valid_to == None)
@@ -114,39 +135,16 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
         .first()
     )
 
-    # If no current version exists, create the first one
     if not current_version:
-        version_id = str(uuid.uuid4())
-        new_version = MonotributoCategoryVersion(
-            id=version_id,
-            name="2025-v1",
-            valid_from=scraped_data['version_info']['valid_from'],
-            valid_to=None,
-            notes=scraped_data['version_info']['notes'],
-            created_at=datetime.now(timezone.utc)
-        )
-        db.add(new_version)
-
-        # Add all categories
-        for cat_data in scraped_data['categories']:
-            limit = MonotributoCategoryLimit(
-                id=str(uuid.uuid4()),
-                version_id=version_id,
-                **cat_data,
-                created_at=datetime.now(timezone.utc)
-            )
-            db.add(limit)
-
+        new_version = _add_version(db, "2025-v1", version_info, categories)
         db.commit()
-
         return {
             "status": "created",
             "message": "First version created from ARCA data",
             "version_name": new_version.name,
-            "categories_count": len(scraped_data['categories'])
+            "categories_count": len(categories)
         }
 
-    # Get current limits for comparison
     current_limits = (
         db.query(MonotributoCategoryLimit)
         .filter(MonotributoCategoryLimit.version_id == current_version.id)
@@ -154,12 +152,8 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
         .all()
     )
 
-    # Compare scraped data with current version
-    data_changed = _has_data_changed(current_limits, scraped_data['categories'])
-    valid_from_changed = current_version.valid_from != scraped_data['version_info']['valid_from']
-
-    # If nothing changed, return early
-    if not data_changed and not valid_from_changed:
+    # Only the limits decide: a different start date alone is not a new table
+    if not _has_data_changed(current_limits, categories):
         return {
             "status": "up_to_date",
             "message": "Categories are already up to date with ARCA",
@@ -167,45 +161,18 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
             "valid_from": current_version.valid_from
         }
 
-    # Data has changed - create new version
-    # First, expire the current version
-    from datetime import date
-    today = date.today().isoformat()
-    current_version.valid_to = today
-
-    # Determine new version name
-    # Extract version number from current name (e.g., "2025-v1" -> 1)
-    current_name_parts = current_version.name.split('-v')
-    if len(current_name_parts) == 2:
-        year = current_name_parts[0]
-        version_num = int(current_name_parts[1]) + 1
-        new_name = f"{year}-v{version_num}"
-    else:
-        # Fallback if naming convention is different
-        new_name = f"2025-v{len(db.query(MonotributoCategoryVersion).all()) + 1}"
-
-    # Create new version
-    version_id = str(uuid.uuid4())
-    new_version = MonotributoCategoryVersion(
-        id=version_id,
-        name=new_name,
-        valid_from=scraped_data['version_info']['valid_from'],
-        valid_to=None,
-        notes=scraped_data['version_info']['notes'],
-        created_at=datetime.now(timezone.utc)
-    )
-    db.add(new_version)
-
-    # Add all categories for new version
-    for cat_data in scraped_data['categories']:
-        limit = MonotributoCategoryLimit(
-            id=str(uuid.uuid4()),
-            version_id=version_id,
-            **cat_data,
-            created_at=datetime.now(timezone.utc)
+    if version_info["valid_from"] <= current_version.valid_from:
+        # Saving it would make "the table in force on a date" ambiguous
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"ARCA's new table starts on {version_info['valid_from']}, not after the current table "
+                f"({current_version.valid_from}). Nothing was saved."
+            ),
         )
-        db.add(limit)
 
+    current_version.valid_to = version_info["valid_from"]
+    new_version = _add_version(db, _next_version_name(db, current_version), version_info, categories)
     db.commit()
 
     return {
@@ -214,8 +181,8 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
         "old_version": current_version.name,
         "new_version": new_version.name,
         "valid_from": new_version.valid_from,
-        "categories_count": len(scraped_data['categories']),
-        "changes_detected": data_changed
+        "categories_count": len(categories),
+        "changes_detected": True
     }
 
 
@@ -250,109 +217,24 @@ def _has_data_changed(current_limits: List[MonotributoCategoryLimit], scraped_ca
 @router.get("/usage")
 async def get_category_usage(db: Session = Depends(get_db)):
     """
-    Calculate rolling 12-month income and usage across all categories.
-
-    Returns:
-    - Rolling 12-month total (from locked invoices)
-    - Usage percentage and remaining margin for each category
-    - Current user settings (company name, selected category, income type)
-    - Invoice count
-    - Date range
+    Monotributo status as ARCA computes it (services/monotributo_status.py):
+    the rolling exclusion window against category K, the recategorization
+    window in progress and the last closed one, with pending (unlocked)
+    invoices reported apart from the audited totals. Money is sent as exact
+    decimal strings.
     """
-    # Get user settings
-    settings = db.query(UserSettings).first()
-    if not settings:
-        # Create default if doesn't exist
-        settings = UserSettings(
-            id=str(uuid.uuid4()),
-            company_name=None,
-            current_category=None,
-            income_type="services",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc)
-        )
-        db.add(settings)
+    if not db.query(UserSettings).first():
+        now = datetime.now(timezone.utc)
+        db.add(UserSettings(
+            id=str(uuid.uuid4()), company_name=None, current_category=None, income_type="services",
+            created_at=now, updated_at=now,
+        ))
         db.commit()
-        db.refresh(settings)
 
-    # Rolling 12-month window (shared with the exports)
-    twelve_months_ago, today = rolling_window(date.today())
-
-    # Query locked invoices from last 12 months
-    invoices = db.query(Invoice).filter(
-        Invoice.locked_at.isnot(None),
-        Invoice.issue_date >= twelve_months_ago.isoformat(),
-        Invoice.issue_date <= today.isoformat()
-    ).all()
-
-    # Calculate total
-    rolling_total = sum(
-        float(inv.total_ars) if inv.total_ars else 0
-        for inv in invoices
-    )
-
-    # Get current category version
-    current_version = (
-        db.query(MonotributoCategoryVersion)
-        .filter(MonotributoCategoryVersion.valid_to == None)
-        .order_by(MonotributoCategoryVersion.valid_from.desc())
-        .first()
-    )
-
-    if not current_version:
+    status = load_status(db, argentina_today())
+    if status.table is None:
         raise HTTPException(
             status_code=404,
             detail="No active category version found. Please update categories from ARCA."
         )
-
-    # Get all category limits
-    limits = (
-        db.query(MonotributoCategoryLimit)
-        .filter(MonotributoCategoryLimit.version_id == current_version.id)
-        .order_by(MonotributoCategoryLimit.category_letter)
-        .all()
-    )
-
-    # Calculate usage for each category
-    categories_usage = []
-    for limit in limits:
-        # Choose limit based on user's income type
-        if settings.income_type == "services":
-            annual_limit = float(limit.annual_income_limit_services)
-        else:
-            annual_limit = float(limit.annual_income_limit_goods)
-
-        # Calculate percentage and remaining
-        percentage = (rolling_total / annual_limit * 100) if annual_limit > 0 else 0
-        remaining = annual_limit - rolling_total
-
-        # Determine status
-        if percentage >= 90:
-            status = "danger"
-        elif percentage >= 70:
-            status = "warning"
-        else:
-            status = "safe"
-
-        categories_usage.append({
-            "category_letter": limit.category_letter,
-            "limit": annual_limit,
-            "used": rolling_total,
-            "percentage": round(percentage, 2),
-            "remaining": remaining,
-            "status": status,
-            "is_current": limit.category_letter == settings.current_category
-        })
-
-    return {
-        "rolling_12mo_total_ars": rolling_total,
-        "date_range": {
-            "from": twelve_months_ago.isoformat(),
-            "to": today.isoformat()
-        },
-        "invoice_count": len(invoices),
-        "current_category": settings.current_category,
-        "company_name": settings.company_name,
-        "income_type": settings.income_type,
-        "categories": categories_usage
-    }
+    return status_to_json(status)

@@ -71,14 +71,17 @@ This document explains the architectural decisions behind **Tevildo** and serves
 ### API Layer (`app/api/`)
 - `auth` – login, logout, current session
 - `invoices` – upload, list, detail, update, lock, delete, PDF download
-- `monotributo` – category versions, ARCA update, usage against limits
+- `monotributo` – category versions, ARCA update, Monotributo status (`/usage`: the windows against the limits)
 - `reports` – Excel summary, accountant ZIP, full backup
-- `settings` – user settings (current category, company name)
+- `settings` – user settings (company name, current category, income type, activity start date)
 
 ### Services (`app/services/`)
 - `pdf_parser.py` – best-effort extraction from invoice PDFs; manual review is the fallback
 - `storage.py` – `Storage` protocol with `LocalStorage` and `BlobStorage` (see below)
 - `arca_scraper.py` – parses ARCA's public Monotributo category table
+- `windows.py` – the Monotributo windows (exclusión, recategorización) and Argentina's date; the single source every report uses
+- `monotributo_status.py` – the windows judged against the category tables: exclusion vs K, projected category, annualization, headroom
+- `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
 
 Exchange rates are entered and snapshotted per invoice; there is no automatic FX lookup yet.
@@ -91,7 +94,7 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 - PostgreSQL (psycopg 3), the same major version locally and on Neon
 - Chosen for: a free managed tier, serverless-friendly connections, and parity between dev and prod
 - The schema conventions (UUID strings, ISO date strings, exact `NUMERIC` money) come from the original SQLite design and are kept as is; see `DATA_MODEL.md`
-- Data moves between databases with `scripts/copy_data.py` (legacy SQLite → local Postgres, local → Neon + Blob): values are copied verbatim and every row, both locked totals and every PDF hash are verified before the copy commits
+- Data moves between databases with `scripts/copy_data.py` (legacy SQLite → local Postgres, local → Neon + Blob): values are copied verbatim and every row, the all-time and per-window locked totals and every PDF hash are verified before the copy commits
 
 ### File storage
 - Invoice PDFs are stored outside the database, behind `get_storage()`
@@ -128,9 +131,12 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 
 - Category tables are immutable once created
 - New regulatory changes are represented as new versions
-- Calculations always reference:
-  - invoice issue date
-  - category table valid at that time
+- A new version is created only when ARCA's limits change; it starts at ARCA's "Valores de aplicación desde" date and closes the previous one
+- Two windows, as the law defines them (`services/windows.py`, details in `DATA_MODEL.md` §7):
+  - **Exclusión** (rolling 12 months up to each income) against category K of the table in force that day; the only figure that raises warning/danger
+  - **Recategorización** (12 closed calendar months at each June 30 / December 31) giving a projected category and headroom, annualized while activity is under 12 months; information, never an alert
+- Only locked invoices make up the totals; unlocked ones are shown as pending. Money is Decimal end to end
+- Dashboard, Excel, accountant ZIP, `copy_data` and `verify_deployment` all call the same service, so they can't disagree
 - Seeding from ARCA is an explicit user action (no network calls at startup)
 
 ---

@@ -29,6 +29,8 @@ dependencies = [
     "beautifulsoup4==4.15.0",
     # Utilities
     "python-dotenv==1.2.4",
+    # IANA time zones for zoneinfo (Monotributo windows use Argentina's date)
+    "tzdata==2026.6",
     # File storage (prod: private Vercel Blob store)
     "vercel-blob==0.6.4",
     # Auth

@@ -1,0 +1,174 @@
+"""
+Monotributo windows: which invoices count, and when.
+
+The Annex of Ley 24.977 uses two different windows:
+- Exclusión (art. 20 a): rolling. The income of the 12 months before each new
+  income, including it, must stay under the category K limit.
+- Recategorización (art. 9): every semester. The 12 closed calendar months
+  ending June 30 (recategorized by August 5) or December 31 (by February 5)
+  set the category.
+
+Every consumer (dashboard, Excel, accountant ZIP, copy_data,
+verify_deployment) gets its windows from monotributo_windows(), so they can't
+disagree about which invoices count. Windows are derived views: they read
+invoice snapshots and never change them.
+
+Unconfirmed (see DATA_MODEL.md): the edges of the rolling window. The law says
+"últimos doce (12) meses"; this module counts them date to date (Código Civil
+y Comercial art. 6), pending the accountant's confirmation.
+"""
+import calendar
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Protocol
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import Select, select
+
+from app.models.invoice import Invoice
+
+ARGENTINA_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
+MONTHS_PER_YEAR = 12
+MONTHS_PER_SEMESTER = 6
+SPANISH_MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+EXCLUSION = "exclusion"
+CURRENT_RECATEGORIZATION = "current_recategorization"
+LAST_RECATEGORIZATION = "last_recategorization"
+
+
+def argentina_today(now: datetime | None = None) -> date:
+    """Today's date in Argentina (the server clock is UTC on Vercel)."""
+    return (now or datetime.now(timezone.utc)).astimezone(ARGENTINA_TZ).date()
+
+
+def add_months(day: date, months: int) -> date:
+    """Same day `months` later (or earlier), clamped to the end of a shorter month."""
+    index = day.year * MONTHS_PER_YEAR + day.month - 1 + months
+    year, month = index // MONTHS_PER_YEAR, index % MONTHS_PER_YEAR + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def month_label(day: date) -> str:
+    return f"{SPANISH_MONTHS[day.month - 1]} {day.year}"
+
+
+class InvoiceAmounts(Protocol):
+    """What a window needs from an invoice: ORM objects and Core rows both fit."""
+    issue_date: str | None
+    locked_at: datetime | None
+    total_ars: Decimal | None
+
+
+@dataclass(frozen=True)
+class Window:
+    key: str
+    title: str
+    date_from: date
+    date_to: date  # inclusive
+
+    def contains(self, issue_date: str | None) -> bool:
+        # Business dates are ISO strings, so string order is date order
+        return issue_date is not None and self.date_from.isoformat() <= issue_date <= self.date_to.isoformat()
+
+    @property
+    def period(self) -> str:
+        """'ene–dic 2026', 'jul 2025–jun 2026', or '14/12/2025–13/12/2026' for the rolling window."""
+        if self.key == EXCLUSION:
+            return f"{self.date_from:%d/%m/%Y}–{self.date_to:%d/%m/%Y}"
+        if self.date_from.year == self.date_to.year:
+            return f"{SPANISH_MONTHS[self.date_from.month - 1]}–{month_label(self.date_to)}"
+        return f"{month_label(self.date_from)}–{month_label(self.date_to)}"
+
+    @property
+    def label(self) -> str:
+        return f"{self.title} ({self.period})"
+
+
+def exclusion_window(on: date) -> Window:
+    """The 12 months up to `on`, including it (art. 20 a), counted date to date."""
+    return Window(EXCLUSION, "Exclusión: últimos 12 meses", add_months(on, -MONTHS_PER_YEAR) + timedelta(days=1), on)
+
+
+def semester_end(day: date) -> date:
+    """June 30 or December 31 of the semester `day` falls in."""
+    return date(day.year, 6, 30) if day.month <= MONTHS_PER_SEMESTER else date(day.year, 12, 31)
+
+
+def recategorization_window(key: str, title: str, end: date) -> Window:
+    """The 12 calendar months ending on the semester close `end` (art. 9)."""
+    start = add_months(end, -(MONTHS_PER_YEAR - 1)).replace(day=1)
+    return Window(key, title, start, end)
+
+
+def recategorization_deadline(end: date) -> date:
+    """Last day to recategorize for the semester closing on `end`: August 5 or February 5."""
+    return date(end.year, 8, 5) if end.month == 6 else date(end.year + 1, 2, 5)
+
+
+@dataclass(frozen=True)
+class Windows:
+    exclusion: Window
+    current_recategorization: Window  # closes at the end of this semester
+    last_recategorization: Window  # the most recent closed semester
+
+    def all(self) -> tuple[Window, ...]:
+        return (self.exclusion, self.current_recategorization, self.last_recategorization)
+
+    @property
+    def span(self) -> tuple[date, date]:
+        """The windows overlap, so their union is one contiguous range."""
+        return (min(w.date_from for w in self.all()), max(w.date_to for w in self.all()))
+
+    def contains(self, issue_date: str | None) -> bool:
+        return any(w.contains(issue_date) for w in self.all())
+
+
+def monotributo_windows(today: date) -> Windows:
+    """The single entry point: every report asks for its windows here."""
+    current_end = semester_end(today)
+    last_end = semester_end(add_months(current_end, -MONTHS_PER_SEMESTER))
+    return Windows(
+        exclusion=exclusion_window(today),
+        current_recategorization=recategorization_window(
+            CURRENT_RECATEGORIZATION, "Recategorización en curso", current_end
+        ),
+        last_recategorization=recategorization_window(LAST_RECATEGORIZATION, "Última recategorización", last_end),
+    )
+
+
+def invoices_between(date_from: date, date_to: date) -> Select:
+    """Core select of every invoice issued in [date_from, date_to]; runs on a Session or a Connection."""
+    return (
+        select(Invoice.__table__)
+        .where(Invoice.issue_date >= date_from.isoformat(), Invoice.issue_date <= date_to.isoformat())
+        .order_by(Invoice.issue_date, Invoice.invoice_number)
+    )
+
+
+@dataclass(frozen=True)
+class WindowTotals:
+    """Audited (locked) total of a window, with unlocked invoices kept apart as pending."""
+    window: Window
+    locked: tuple[InvoiceAmounts, ...]
+    locked_total: Decimal
+    pending: tuple[InvoiceAmounts, ...]
+    pending_total: Decimal  # of the pending invoices that have an ARS amount
+    pending_without_amount: int
+
+
+def window_totals(window: Window, invoices: Iterable[InvoiceAmounts]) -> WindowTotals:
+    inside = [inv for inv in invoices if window.contains(inv.issue_date)]
+    locked = tuple(inv for inv in inside if inv.locked_at is not None)
+    pending = tuple(inv for inv in inside if inv.locked_at is None)
+    return WindowTotals(
+        window=window,
+        locked=locked,
+        # Locked invoices always have total_ars (lock rule in services/invoice_rules.py)
+        locked_total=sum((inv.total_ars for inv in locked), Decimal(0)),
+        pending=pending,
+        pending_total=sum((inv.total_ars for inv in pending if inv.total_ars is not None), Decimal(0)),
+        pending_without_amount=sum(1 for inv in pending if inv.total_ars is None),
+    )

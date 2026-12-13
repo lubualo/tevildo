@@ -4,7 +4,7 @@ tevildo_test_dst, created next to tevildo_test) and LocalStorage directories
 standing in for the local PDFs and the Blob store.
 """
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -25,13 +25,15 @@ from app.models import (
     UserSettings,
 )
 from app.services.storage import LocalStorage, sha256_hex
+from app.services.windows import argentina_today, monotributo_windows
 from scripts import copy_data
 from scripts.copy_data import CopyError, copy_all, copy_pdfs, open_source, preflight, verify_only
 from tests.conftest import TEST_DATABASE_URL, alembic_config, minimal_pdf
 
-TODAY = date.today()
+TODAY = argentina_today()
 RECENT = (TODAY - timedelta(days=20)).isoformat()
-OLD = (TODAY - timedelta(days=400)).isoformat()  # outside the rolling window
+OLD = (TODAY - timedelta(days=400)).isoformat()  # outside the exclusion window
+EXCLUSION = monotributo_windows(TODAY).exclusion.label
 
 
 def _url(database: str) -> str:
@@ -143,8 +145,9 @@ def test_preflight_reports_counts_and_totals(seeded, src_storage, dst_storage):
 
     assert report.ok, report.problems
     assert (report.invoices, report.locked, report.files) == (3, 2, 3)
-    assert report.locked_total == Decimal("1886875.50")
-    assert report.rolling_total == Decimal("1885875.00")
+    assert report.locked_totals["all-time"] == Decimal("1886875.50")
+    assert report.locked_totals[EXCLUSION] == Decimal("1885875.00")
+    assert set(report.locked_totals) == {"all-time"} | {w.label for w in monotributo_windows(TODAY).all()}
     assert report.already_in_target == 0
     assert any("00002-00000012" in n and "not locked" in n for n in report.notes)
 
@@ -243,7 +246,7 @@ def test_verify_only_reports_changed_values(seeded, src_storage, dst_storage):
 
     assert any(p.startswith("invoice (") and "total_ars" in p for p in problems)
     assert any(p.startswith("all-time locked total differs") for p in problems)
-    assert any(p.startswith("rolling 12-month locked total differs") for p in problems)
+    assert any(p.startswith(f"{EXCLUSION} locked total differs") for p in problems)
 
 
 def test_verify_only_reports_missing_target_pdf(seeded, src_storage, dst_storage, tmp_path):
