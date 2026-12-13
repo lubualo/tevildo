@@ -285,11 +285,11 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 - **Recategorización** (art. 9): every semester, gross income of the 12 closed calendar months ending June 30 (due by August 5) or December 31 (due by February 5) sets the category.
 - **Exclusión** (art. 20 a): rolling; at each new income, the last 12 months including that income must stay under the category K limit.
 
-Rules, sources and the open questions are in `DATA_MODEL.md` §7. **Before relying on it, the accountant confirms:** the rolling window edges (implemented date to date), which table a recategorization uses (implemented: the one in force at the deadline), issue date vs devengado, and the annualization month count.
+Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-12-14: the rolling window takes the most pessimistic reading, the recategorization uses the table in force on its date, and annualization counts the start month whole (ARCA's example). Still open: issue date vs devengado, and which K applies when the exclusion window spans two tables.
 
 ### Backend
 - [x] One window module (`services/windows.py`) used by the dashboard, Excel, accountant ZIP, `copy_data` and `verify_deployment`; `services/usage.py` removed
-- [x] Rolling window in months, not days (date to date, month ends clamped, leap years handled), on Argentina's date instead of the server's UTC date
+- [x] Rolling window in months, not days (the 12 full months before the income's month plus that month: the most pessimistic reading), on Argentina's date instead of the server's UTC date
 - [x] Recategorization windows: the semester in progress and the last closed one, with total, projected category, headroom, and annualization under 12 months of activity (`user_settings.activity_start_date`, additive migration)
 - [x] Exclusion check against category K (today's table), plus every locked invoice judged against K of the table in force at its issue date
 - [x] Unlocked invoices inside each window reported as "pending" (not added to the audited total)
@@ -310,8 +310,8 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. **Before relyi
 ### Definition of done
 - [x] For the local data, the recategorization total for Jan–Dec 2026 and the rolling total match a hand calculation (ARS 41,147,180.87 both on 2026-12-13; annualized Jan–Dec 44,887,833.68 → projected F)
 - [x] Exports (Excel, ZIP, `verify-prod`) use the same windows as the dashboard
-- [ ] `make verify-prod` passes against production after the merge (set the activity start date in production Settings first)
-- [ ] The accountant confirms the open questions in `DATA_MODEL.md` §7
+- [ ] After the merge deploys: set "Inicio de actividad" in production Settings (the column only exists once the deploy migrates), then `make verify-prod` passes
+- [x] Window rules decided (`DATA_MODEL.md` §7, 2026-12-14); issue date vs devengado still open
 
 ---
 

@@ -128,7 +128,7 @@ def test_local_data_matches_the_hand_calculation():
     status = build_status(TODAY, _profile(), _local(), TABLES)
 
     exclusion = status.totals["exclusion"]
-    assert (exclusion.window.date_from, exclusion.window.date_to) == (date(2025, 12, 14), TODAY)
+    assert (exclusion.window.date_from, exclusion.window.date_to) == (date(2025, 12, 1), TODAY)
     assert exclusion.locked_total == Decimal("41147180.87") and len(exclusion.locked) == 10
     assert status.exclusion.percentage == Decimal("32.50") and status.exclusion.status == "safe"
 

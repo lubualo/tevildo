@@ -95,7 +95,7 @@ def test_excel_has_one_block_per_window_and_membership_columns(tmp_path):
 
     blocks = _summary(wb)
     assert list(blocks) == [
-        "Exclusión: últimos 12 meses (14/12/2025–13/12/2026)",
+        "Exclusión: últimos 12 meses (01/12/2025–13/12/2026)",
         "Recategorización en curso (ene–dic 2026)",
         "Última recategorización (jul 2025–jun 2026)",
     ]
@@ -116,7 +116,7 @@ def test_accountant_zip_readme_has_the_window_summary(tmp_path):
     storage = LocalStorage(tmp_path)
     inv, sf = _invoice(storage, "00002-00000011", total="1885875.00")
     readme = _read(_zip([inv], {inv.id: sf}, storage).generate(), "README.txt")
-    assert "Exclusión: últimos 12 meses (14/12/2025–13/12/2026)" in readme
+    assert "Exclusión: últimos 12 meses (01/12/2025–13/12/2026)" in readme
     assert "Recategorización en curso (ene–dic 2026)" in readme
     assert "Total facturas bloqueadas: ARS 1.885.875,00" in readme
     assert "1 locked invoices issued 01/07/2025 - 31/12/2026" in readme

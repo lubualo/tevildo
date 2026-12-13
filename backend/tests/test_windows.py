@@ -3,7 +3,7 @@ services/windows.py: window edges (boundary days, semester rollovers, leap
 years), Argentina's date, and Decimal totals with pending invoices kept apart.
 Pure unit tests: no database.
 """
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -48,27 +48,38 @@ def test_argentina_today_is_a_day_behind_utc_late_at_night():
     assert argentina_today(datetime(2027, 1, 1, 3, 0, tzinfo=timezone.utc)) == date(2027, 1, 1)
 
 
-# --- Exclusion window (rolling, date to date) --------------------------------
+# --- Exclusion window (rolling: 12 full months + the month in progress) ------
 
 @pytest.mark.parametrize("on, start", [
-    (date(2026, 12, 13), date(2025, 12, 14)),
-    (date(2026, 3, 31), date(2025, 4, 1)),  # the 31st: a year earlier is Mar 31, next day Apr 1
-    (date(2026, 4, 30), date(2025, 5, 1)),
-    (date(2028, 2, 29), date(2027, 3, 1)),  # leap day
-    (date(2027, 2, 28), date(2026, 3, 1)),
-    (date(2029, 2, 28), date(2028, 2, 29)),  # the window includes the leap day: 366 days
-    (date(2027, 1, 1), date(2026, 1, 2)),
+    (date(2026, 12, 13), date(2025, 12, 1)),
+    (date(2026, 12, 1), date(2025, 12, 1)),  # first day of a month: 12 full months plus that day
+    (date(2026, 3, 31), date(2025, 3, 1)),  # the 31st: 13 full calendar months
+    (date(2026, 4, 30), date(2025, 4, 1)),
+    (date(2028, 2, 29), date(2027, 2, 1)),  # leap day
+    (date(2029, 2, 28), date(2028, 2, 1)),  # the window includes the leap day
+    (date(2027, 1, 1), date(2026, 1, 1)),  # Dec 31 → Jan 1: the start moves a whole month
+    (date(2026, 12, 31), date(2025, 12, 1)),
 ])
 def test_exclusion_window_edges(on, start):
     window = exclusion_window(on)
     assert (window.date_from, window.date_to) == (start, on)
 
 
+def test_exclusion_window_contains_every_other_reading():
+    """Pessimistic: never less than date to date or the current month plus the 11 before it."""
+    day = date(2025, 1, 1)
+    while day <= date(2029, 12, 31):
+        start = exclusion_window(day).date_from
+        assert start <= add_months(day, -12) + timedelta(days=1)  # date to date
+        assert start <= add_months(day.replace(day=1), -11)  # current month plus 11
+        day += timedelta(days=1)
+
+
 def test_exclusion_window_boundary_days():
     window = exclusion_window(date(2026, 12, 13))
-    assert window.contains("2025-12-14")  # first day
+    assert window.contains("2025-12-01")  # first day
     assert window.contains("2026-12-13")  # the day of the new income, included
-    assert not window.contains("2025-12-13")  # the day before
+    assert not window.contains("2025-11-30")  # the day before
     assert not window.contains("2026-12-14")  # after today
     assert not window.contains(None)
 
@@ -127,7 +138,7 @@ def test_deadlines():
 
 def test_labels_and_span():
     w = monotributo_windows(date(2026, 12, 13))
-    assert w.exclusion.label == "Exclusión: últimos 12 meses (14/12/2025–13/12/2026)"
+    assert w.exclusion.label == "Exclusión: últimos 12 meses (01/12/2025–13/12/2026)"
     assert w.current_recategorization.label == "Recategorización en curso (ene–dic 2026)"
     assert w.last_recategorization.label == "Última recategorización (jul 2025–jun 2026)"
     assert w.span == (date(2025, 7, 1), date(2026, 12, 31))
@@ -148,7 +159,7 @@ def test_pending_is_kept_out_of_the_audited_total():
         _inv("2026-11-30", "1000.00"),
         _inv("2026-12-01", "500.00", locked=False),
         _inv("2026-12-02", None, locked=False),
-        _inv("2025-12-13", "999.00"),  # outside
+        _inv("2025-11-30", "999.00"),  # outside: the day before the window
         _inv(None, None, locked=False),  # no issue date: in no window
     ])
     assert totals.locked_total == Decimal("1000.00") and len(totals.locked) == 1

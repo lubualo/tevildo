@@ -190,7 +190,7 @@ The Annex of Ley 24.977 uses two windows. Tevildo computes both, in one place (`
 
 | Window | Rule | Dates (on 2026-12-13) |
 |---|---|---|
-| Exclusión (art. 20 a) | The 12 months before each new income, including it, against the **category K** limit of the table in force that day. Exceeding it excludes from the day it happens (art. 21). | 2025-12-14 → 2026-12-13 |
+| Exclusión (art. 20 a) | The 12 full calendar months before the month of each new income, plus that month up to the income (the most pessimistic reading, see below), against the **category K** limit of the table in force that day. Exceeding it excludes from the day it happens (art. 21). | 2025-12-01 → 2026-12-13 |
 | Recategorización en curso (art. 9) | The 12 calendar months ending at this semester's close (June 30 / December 31), due by August 5 / February 5. | 2026-01-01 → 2026-12-31 |
 | Última recategorización | The most recently closed semester. | 2025-07-01 → 2026-06-30 |
 
@@ -201,14 +201,16 @@ The Annex of Ley 24.977 uses two windows. Tevildo computes both, in one place (`
 - **Alerts:** only the exclusion window raises warning (≥ 70 % of K) or danger (≥ 90 %, or any past invoice whose rolling total exceeded the K of the table in force at its issue date). Being over your own category mid-semester is information for the next recategorization (projected category, headroom), never an alert.
 - **Headroom** is the ARS that can still be invoiced in the window before a limit is passed (scaled by months ÷ 12 when annualized), rounded down.
 
-**Unconfirmed, pending the accountant** (implemented with the default shown):
-1. Rolling window edges: counted date to date (Código Civil y Comercial art. 6): on day D, from (D − 12 months) + 1 day to D, clamped to month ends. Alternative: the current month plus the 11 before it.
-2. Which table a recategorization uses: the one in force on the deadline (February 5 / August 5); for the semester in progress, today's table.
-3. Income dated by `issue_date`; the regime counts income when it accrues (devengado, Decreto 1/2010 per secondary sources).
-4. Annualization counts the start month as a whole month.
-5. Credit notes (not tracked yet): whether a cancelled sale drops out entirely (art. 3, "dejadas sin efecto") or nets on the credit note's date.
+**Decisions and open points** (user, 2026-12-14):
+1. **Rolling window edges: the most pessimistic reading.** No official text fixes them. The law says "últimos doce (12) meses inmediatos anteriores a la obtención de cada nuevo ingreso bruto -incluido este último-"; ARCA's FAQ says "sumándolo a lo que haya recibido en los 12 meses anteriores"; analysts (iProfesional / Tributum, 2026-01-16) read it as the current month plus the 11 before it. Tevildo counts the 12 full calendar months before the income's month plus that month up to the income, which contains every other reading (date to date, current month plus 11), so it never shows less than ARCA could count. Tested in `tests/test_windows.py`.
+2. **Recategorization table: the one in force on the recategorization date** (February 5 / August 5), as the user expected and as the same analysts describe ("la tabla vigente desde febrero a julio de 2026 se deberá utilizar a los fines de la recategorización que se realizará el 5 de febrero"). For the semester in progress, today's table is used until the next one is published.
+3. *Open:* income is dated by `issue_date`. The regime counts income when it accrues (devengado, Decreto 1/2010 per secondary sources). They differ only when an invoice is issued in a different month from the work it bills; it matters at semester edges (an invoice on July 1 for June's work).
+4. **Annualization counts the start month as a whole month**, as in ARCA's own example (FAQ 139425: activity from May 2021 → May–December ÷ 8 × 12).
+5. *Deferred:* credit notes (not tracked yet): whether a cancelled sale drops out entirely (art. 3, "dejadas sin efecto") or nets on the credit note's date.
 
-Sources: Annex of Ley 24.977, arts. 3, 9, 12, 20 a), 21 (text per Leyes 26.565, 27.430 and 27.743; AFIP legal library); ARCA's exclusion and category pages; ARCA ABC FAQs 137860, 138012, 139264, 139425, 1256010 (checked 2026-12-13).
+*Also open:* for exclusion, Tevildo compares against K of the table in force on the day (today for the status, the issue date for the history). The same analysts write both "la tabla vigente al mes en curso" and that with two tables in the window "se considerará el tope en el mismo mes de cada una de ellas", and their own example uses a single table.
+
+Sources: Annex of Ley 24.977, arts. 3, 9, 12, 20 a), 21 (text per Leyes 26.565, 27.430 and 27.743; AFIP legal library); ARCA's exclusion and category pages; ARCA ABC FAQs 137860, 138012, 139264, 139425, 1256010 (checked 2026-12-13); iProfesional, "Tabla del Monotributo que aplica ARCA para exclusiones en 2026" (2026-01-16, secondary).
 
 ---
 

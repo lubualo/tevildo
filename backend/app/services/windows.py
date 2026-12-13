@@ -13,14 +13,18 @@ verify_deployment) gets its windows from monotributo_windows(), so they can't
 disagree about which invoices count. Windows are derived views: they read
 invoice snapshots and never change them.
 
-Unconfirmed (see DATA_MODEL.md): the edges of the rolling window. The law says
-"últimos doce (12) meses"; this module counts them date to date (Código Civil
-y Comercial art. 6), pending the accountant's confirmation.
+The edges of the rolling window aren't settled anywhere official: the law
+says "últimos doce (12) meses", ARCA's FAQ "sumándolo a lo que haya recibido
+en los 12 meses anteriores", analysts read it as the current month plus the 11
+before it. This module takes the most pessimistic reading (decided by the user
+2026-12-14): the 12 full calendar months before the month of the income, plus
+that month up to the income. It contains every other reading (date to date,
+current month plus 11), so it never shows less income than ARCA could count.
 """
 import calendar
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -75,7 +79,7 @@ class Window:
 
     @property
     def period(self) -> str:
-        """'ene–dic 2026', 'jul 2025–jun 2026', or '14/12/2025–13/12/2026' for the rolling window."""
+        """'ene–dic 2026', 'jul 2025–jun 2026', or '01/12/2025–13/12/2026' for the rolling window."""
         if self.key == EXCLUSION:
             return f"{self.date_from:%d/%m/%Y}–{self.date_to:%d/%m/%Y}"
         if self.date_from.year == self.date_to.year:
@@ -88,8 +92,9 @@ class Window:
 
 
 def exclusion_window(on: date) -> Window:
-    """The 12 months up to `on`, including it (art. 20 a), counted date to date."""
-    return Window(EXCLUSION, "Exclusión: últimos 12 meses", add_months(on, -MONTHS_PER_YEAR) + timedelta(days=1), on)
+    """Art. 20 a), most pessimistic reading: the 12 calendar months before `on`'s month, plus that month up to `on`."""
+    start = add_months(on.replace(day=1), -MONTHS_PER_YEAR)
+    return Window(EXCLUSION, "Exclusión: últimos 12 meses", start, on)
 
 
 def semester_end(day: date) -> date:
