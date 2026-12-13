@@ -85,7 +85,7 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 - PostgreSQL (psycopg 3), the same major version locally and on Neon
 - Chosen for: a free managed tier, serverless-friendly connections, and parity between dev and prod
 - The schema conventions (UUID strings, ISO date strings, exact `NUMERIC` money) come from the original SQLite design and are kept as is; see `DATA_MODEL.md`
-- The legacy SQLite database is migrated once with `scripts/copy_sqlite_to_postgres.py`, which copies values verbatim and verifies every row, the locked total and every PDF hash
+- Data moves between databases with `scripts/copy_data.py` (legacy SQLite → local Postgres, local → Neon + Blob): values are copied verbatim and every row, both locked totals and every PDF hash are verified before the copy commits
 
 ### File storage
 - Invoice PDFs are stored outside the database, behind `get_storage()`

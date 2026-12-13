@@ -52,6 +52,7 @@ make migrate                          # Apply pending migrations
 make db-shell                         # psql into the dev database
 make db-reset                         # Drop + recreate schema, migrate (destructive!)
 make copy-sqlite                      # One-time copy of legacy backend/data/app.db into Postgres
+make copy-data args="--dry-run"       # Pre-flight for copying local data + PDFs to a deployment (DEPLOY.md)
 
 # Tests
 make test                 # pytest against the tevildo_test database
@@ -182,7 +183,7 @@ tevildo/
 │   │   ├── settings.py       # Configuration (pydantic-settings)
 │   │   └── main.py           # FastAPI app, middleware, error handlers
 │   ├── alembic/              # Database migrations
-│   ├── scripts/              # One-shot tools (hash_password, copy_sqlite_to_postgres, seed, e2e_prepare)
+│   ├── scripts/              # One-shot tools (hash_password, copy_data, vercel_build, seed, e2e_prepare)
 │   ├── tests/                # pytest suite (unit + integration on Postgres)
 │   └── data/                 # Local storage root (gitignored)
 └── docker-compose.yml

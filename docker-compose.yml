@@ -104,6 +104,30 @@ services:
       - backend
     restart: unless-stopped
 
+  # One-shot data tools (`make copy-data`, `make copy-sqlite`). Profile-gated.
+  # Source: the local dev database and PDFs (mounted read-only). Target: only
+  # TARGET_DATABASE_URL / BLOB_READ_WRITE_TOKEN from the host, asked for by the
+  # script when unset; the local DATABASE_URL below only lets settings load.
+  ops:
+    <<: *backend-common
+    container_name: tevildo-ops
+    profiles: ["ops"]
+    environment:
+      - DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo
+      - SOURCE_DATABASE_URL=postgresql+psycopg://tevildo:tevildo@postgres:5432/tevildo
+      - TEVILDO_DATA_DIR=/app/data
+      - TARGET_DATABASE_URL
+      - BLOB_READ_WRITE_TOKEN
+    volumes:
+      - ./backend/data:/app/data:ro
+      - ./backend/app:/app/app:ro
+      - ./backend/scripts:/app/scripts:ro
+    ports: []
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # ---------------------------------------------------------------------------
   # End-to-end test stack (`make e2e`). Profile-gated: not started by `make up`.
   # Fully isolated from dev data: own database (tevildo_e2e, rebuilt and seeded

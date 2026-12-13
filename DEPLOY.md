@@ -190,6 +190,48 @@ vercel redeploy <deployment-url>
 
 ---
 
+## Resetting the preview data
+
+Preview test data (invoices, PDFs) is disposable. To start from empty:
+
+1. **Database:** Neon console → project `tevildo-db` → branch **`preview`** → SQL Editor:
+   ```sql
+   DROP SCHEMA public CASCADE; CREATE SCHEMA public;
+   ```
+   Check the branch selector says `preview` before running it. Never use "Reset from parent": the parent is `main`, which is production data.
+2. **PDFs:** Vercel → Storage → **`tevildo-pdfs-preview`** → Browser → select all → Delete.
+3. **Schema:** redeploy the latest preview (`vercel redeploy <preview-url>`); its build migrates the empty branch.
+
+---
+
+## Moving the data
+
+The local database and PDFs are copied once into a deployment with `scripts/copy_data.py` (`make copy-data`). It runs in the `ops` container: the source is the local `tevildo` database and `backend/data/` (read-only); the target is only what you give it.
+
+**Before running it:**
+- Every local invoice is complete (the pre-flight refuses incomplete ones and lists them); unlocked ones are reported but allowed.
+- The target database is migrated (deployed at least once) and **empty**. Don't open the dashboard of that deployment first: its usage widget creates the `user_settings` row, and the copy refuses a non-empty target. If that happened, reset it (as above for preview).
+
+**What it asks for** (hidden input, never printed or saved):
+- **Target database URL**: the *direct* connection string. Neon console → `tevildo-db` → the branch (`main` = production, `preview` = preview) → Connect → turn **Connection pooling off** → copy. The script refuses `-pooler` hosts.
+- **Blob token**: `BLOB_READ_WRITE_TOKEN` of the target store (Vercel → Storage → the store). The script prints the store id from the token so you can check it: `RMZtWKLBaXWXooN6` is `tevildo-pdfs` (production), `IRc1VPwuPOhQRdc2` is `tevildo-pdfs-preview`.
+
+Instead of typing them, you can set `TARGET_DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` in the shell for that one command, or let Vercel inject them: `vercel env run -e production -- make copy-data …` passes the environment's `BLOB_READ_WRITE_TOKEN` and `DATABASE_URL_UNPOOLED` (used as the target). Variables marked sensitive come through empty, so the script still asks for those (the Preview database URLs are sensitive).
+
+**Steps:**
+
+```bash
+make copy-data args="--dry-run"      # read-only pre-flight report: counts, totals, problems
+make copy-data                       # same report, then type the target host to confirm
+make copy-data args="--verify-only"  # independent re-check, writes nothing
+```
+
+The copy uploads PDFs first (write-once; each one is read back and re-hashed), then inserts every row in one transaction that commits only if every row, the all-time and rolling 12-month locked totals, and every PDF read through the target storage match the source. If it fails, nothing is committed; PDFs already uploaded are verified and reused on the next run.
+
+Rehearse on preview first (reset it, copy, check in the browser, reset it again), then run it against production.
+
+---
+
 ## Verifying a deployment
 
 - **Build logs** (Vercel dashboard → Deployments → the build): Python 3.14, "Installing required dependencies from pyproject.toml" (the full list, alembic included), and the migration step (`Migrating preview database <host>/<db>` then `Schema revision: … -> …` or `Schema up to date`).

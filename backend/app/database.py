@@ -2,8 +2,8 @@
 Database connection and session management.
 
 The engine is built from settings.database_url (Postgres in every environment).
-SQLite is still supported by make_engine() because the one-time copy script
-(scripts/copy_sqlite_to_postgres.py) reads the legacy app.db.
+SQLite is still supported by make_engine() because the copy script
+(scripts/copy_data.py) can read the legacy app.db.
 """
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
