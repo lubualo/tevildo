@@ -7,6 +7,8 @@ const backendUrl =
   process.env.BACKEND_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : undefined);
 
 const nextConfig: NextConfig = {
+  // The e2e stack's browser reaches the dev server by its compose hostname.
+  allowedDevOrigins: ["frontend-e2e"],
   async rewrites() {
     if (!backendUrl) return [];
     return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];

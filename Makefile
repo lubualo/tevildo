@@ -1,4 +1,4 @@
-.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite auth-setup rebuild test clean
+.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite auth-setup rebuild test e2e clean
 
 # Default target - show help
 help:
@@ -25,6 +25,7 @@ help:
 	@echo "Maintenance:"
 	@echo "  make clean       - Remove containers, volumes, and build cache"
 	@echo "  make test        - Run tests (pytest, against the tevildo_test database)"
+	@echo "  make e2e         - Run Playwright end-to-end tests on an isolated stack"
 
 # Start services (the one-shot `migrate` service applies migrations first)
 up:
@@ -91,6 +92,16 @@ auth-setup:
 rebuild:
 	docker compose build --no-cache
 	docker compose up
+
+# End-to-end tests (Playwright) on an isolated stack: tevildo_e2e database,
+# own backend/frontend, fixed test credentials. Never touches dev data.
+# Report: frontend/playwright-report/index.html
+e2e:
+	@# Stop leftovers first: the e2e backend rebuilds its database when it starts
+	docker compose --profile e2e stop backend-e2e frontend-e2e
+	docker compose --profile e2e run --rm e2e $(args); status=$$?; \
+	docker compose --profile e2e stop backend-e2e frontend-e2e; \
+	exit $$status
 
 # Run tests (pass extra pytest args via args="...", e.g. args="-m network")
 test:

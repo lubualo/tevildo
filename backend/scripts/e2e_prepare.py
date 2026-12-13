@@ -1,0 +1,79 @@
+"""
+Prepare a clean database for the Playwright end-to-end run.
+
+Usage (inside the e2e backend container, before the server starts):
+    python -m scripts.e2e_prepare
+
+Steps: create the database if missing, drop and recreate its schema, run the
+Alembic chain, and seed one category version from the saved ARCA page
+(tests/fixtures/arca_categorias.html), so no test depends on the network.
+
+Safety: refuses to run unless the target database name ends with "_e2e".
+It must never touch the dev or production database.
+"""
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from bs4 import BeautifulSoup
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+ARCA_FIXTURE = BACKEND_DIR / "tests" / "fixtures" / "arca_categorias.html"
+E2E_SUFFIX = "_e2e"
+
+
+def main() -> int:
+    from app.settings import settings
+
+    url = make_url(settings.database_url)
+    if not (url.database or "").endswith(E2E_SUFFIX):
+        print(f"Refusing to run: database {url.database!r} does not end with {E2E_SUFFIX!r}", file=sys.stderr)
+        return 1
+
+    # Create the database if needed (connect to the server's default DB).
+    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        exists = conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": url.database}).scalar()
+        if not exists:
+            conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+    admin.dispose()
+
+    from app.database import engine
+    from app.models import MonotributoCategoryLimit, MonotributoCategoryVersion
+    from app.services.arca_scraper import ARCAScraper
+
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
+
+    scraper = ARCAScraper()
+    scraper.html_content = ARCA_FIXTURE.read_bytes()
+    scraper.soup = BeautifulSoup(scraper.html_content, "html.parser")
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session:
+        version = MonotributoCategoryVersion(
+            id=str(uuid.uuid4()),
+            name="e2e-fixture",
+            valid_from="2025-01-01",
+            valid_to=None,
+            notes="Seeded from tests/fixtures/arca_categorias.html",
+            created_at=now,
+        )
+        session.add(version)
+        for category in scraper.parse_categories():
+            session.add(MonotributoCategoryLimit(id=str(uuid.uuid4()), version_id=version.id, created_at=now, **category))
+        session.commit()
+
+    print(f"e2e database {url.database!r} ready")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
