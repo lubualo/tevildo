@@ -65,13 +65,13 @@ export interface ParsedDataAttempt {
 
 // Labels for the backend's lock-rule field names (display only)
 export const LOCK_FIELD_LABELS: Record<string, string> = {
-  issue_date: "Issue date",
-  invoice_type: "Invoice type",
-  invoice_number: "Invoice number",
-  currency: "Currency",
-  total_original: "Original total",
-  fx_rate: "Exchange rate",
-  total_ars: "Total (ARS)",
+  issue_date: "fecha de emisión",
+  invoice_type: "tipo",
+  invoice_number: "número",
+  currency: "moneda",
+  total_original: "total en moneda original",
+  fx_rate: "tipo de cambio",
+  total_ars: "total en pesos",
 };
 
 /** Form values exactly as the saved invoice would populate them. */

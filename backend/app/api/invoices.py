@@ -70,7 +70,7 @@ async def get_invoice(
     if not invoice:
         raise HTTPException(
             status_code=404,
-            detail=f"Invoice {invoice_id} not found"
+            detail=f"No existe la factura {invoice_id}."
         )
 
     return InvoiceResponse.model_validate(invoice)
@@ -92,7 +92,7 @@ async def get_invoice_pdf(
     if not invoice:
         raise HTTPException(
             status_code=404,
-            detail=f"Invoice {invoice_id} not found"
+            detail=f"No existe la factura {invoice_id}."
         )
 
     # Get the stored file
@@ -101,7 +101,7 @@ async def get_invoice_pdf(
     if not stored_file:
         raise HTTPException(
             status_code=404,
-            detail=f"PDF file not found for invoice {invoice_id}"
+            detail=f"No se encontró el PDF de la factura {invoice_id}."
         )
 
     # Read from storage and verify against the recorded SHA-256
@@ -110,12 +110,12 @@ async def get_invoice_pdf(
     except StorageNotFound:
         raise HTTPException(
             status_code=404,
-            detail=f"PDF file not found for invoice {invoice_id}"
+            detail=f"No se encontró el PDF de la factura {invoice_id}."
         )
     except StorageIntegrityError:
         raise HTTPException(
             status_code=500,
-            detail="Stored PDF failed its integrity check"
+            detail="El PDF guardado no pasó la verificación de integridad."
         )
 
     return Response(
@@ -185,21 +185,21 @@ async def lock_invoice(
     if not invoice:
         raise HTTPException(
             status_code=404,
-            detail=f"Invoice {invoice_id} not found"
+            detail=f"No existe la factura {invoice_id}."
         )
 
     # Check if already locked
     if invoice.locked_at is not None:
         raise HTTPException(
             status_code=400,
-            detail=f"Invoice already locked at: {invoice.locked_at}"
+            detail=f"La factura ya está bloqueada (desde {invoice.locked_at})."
         )
 
     missing = missing_lock_fields(invoice)
     if missing:
         raise HTTPException(
             status_code=422,
-            detail=f"Cannot lock: missing {describe_missing(missing)}. Fill these in and save first.",
+            detail=f"No se puede bloquear: faltan datos ({describe_missing(missing)}). Completalos y guardá primero.",
         )
 
     # Lock the invoice with current timestamp
@@ -226,7 +226,7 @@ async def upload_invoice(
     if not file.content_type == "application/pdf":
         raise HTTPException(
             status_code=400,
-            detail="Only PDF files are accepted"
+            detail="Solo se aceptan archivos PDF."
         )
 
     # Read at most one byte past the limit, so oversized uploads aren't buffered whole
@@ -236,16 +236,16 @@ async def upload_invoice(
     if file_size > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=f"File too large. Max size: {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+            detail=f"El archivo pesa más de {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
         )
     if file_size == 0:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+        raise HTTPException(status_code=400, detail="El archivo está vacío.")
 
     # The declared content type is client-controlled: check the PDF signature too
     if not content.startswith(b"%PDF-"):
         raise HTTPException(
             status_code=400,
-            detail="Only PDF files are accepted"
+            detail="Solo se aceptan archivos PDF."
         )
 
     # Generate UUIDs
@@ -353,14 +353,14 @@ async def update_invoice(
     if not invoice:
         raise HTTPException(
             status_code=404,
-            detail=f"Invoice {invoice_id} not found"
+            detail=f"No existe la factura {invoice_id}."
         )
 
     # Check if locked
     if invoice.locked_at is not None:
         raise HTTPException(
             status_code=400,
-            detail=f"Cannot update locked invoice. Locked at: {invoice.locked_at}"
+            detail=f"La factura está bloqueada (desde {invoice.locked_at}): no se puede modificar."
         )
 
     # Update only provided fields
@@ -399,13 +399,13 @@ async def delete_invoice(
     if not invoice:
         raise HTTPException(
             status_code=404,
-            detail=f"Invoice {invoice_id} not found"
+            detail=f"No existe la factura {invoice_id}."
         )
 
     if invoice.locked_at is not None:
         raise HTTPException(
             status_code=400,
-            detail="Locked invoices cannot be deleted",
+            detail="Las facturas bloqueadas no se pueden eliminar.",
         )
 
     # Get the stored file before deleting

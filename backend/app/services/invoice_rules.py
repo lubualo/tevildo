@@ -11,15 +11,16 @@ from typing import Protocol
 
 LOCAL_CURRENCY = "ARS"
 
-# Field name -> label used in user-facing messages. Order = display order.
+# Field name -> label used in user-facing messages (Spanish, like the UI).
+# Order = display order.
 LOCK_FIELD_LABELS: dict[str, str] = {
-    "issue_date": "issue date",
-    "invoice_type": "invoice type",
-    "invoice_number": "invoice number",
-    "currency": "currency",
-    "total_original": "original total",
-    "fx_rate": "exchange rate",
-    "total_ars": "total (ARS)",
+    "issue_date": "fecha de emisión",
+    "invoice_type": "tipo",
+    "invoice_number": "número",
+    "currency": "moneda",
+    "total_original": "total en moneda original",
+    "fx_rate": "tipo de cambio",
+    "total_ars": "total en pesos",
 }
 
 
@@ -67,5 +68,5 @@ def missing_lock_fields(invoice: LockableInvoice) -> list[str]:
 
 
 def describe_missing(fields: list[str]) -> str:
-    """Human-readable list, e.g. "issue date, total (ARS)"."""
+    """Human-readable list, e.g. "fecha de emisión, total en pesos"."""
     return ", ".join(LOCK_FIELD_LABELS[name] for name in fields)

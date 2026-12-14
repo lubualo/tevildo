@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # Secure cookies work on https and on http://localhost in modern browsers
     cookie_secure: bool = True
 
+    # Ask dolarapi.com / ArgentinaDatos for the dólar MEP shown next to ARS
+    # (services/fx_reference.py). Tests and the e2e stack turn it off so they
+    # never reach the internet; the last stored quote is used instead.
+    fx_fetch_enabled: bool = True
+
     # Model configuration
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -68,4 +68,4 @@ def test_floats_from_api_schema_are_accepted():
 
 
 def test_describe_missing_uses_labels_in_order():
-    assert describe_missing(["issue_date", "total_ars"]) == "issue date, total (ARS)"
+    assert describe_missing(["issue_date", "total_ars"]) == "fecha de emisión, total en pesos"

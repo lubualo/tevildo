@@ -182,6 +182,8 @@ This is why invoices store:
 
 Even if regulations or FX providers change later, **historic reports remain correct**.
 
+The US$ figures of the ARS/US$ switch are not part of this snapshot: see section 11.
+
 ---
 
 ## 7. Monotributo windows (derived, never stored)
@@ -268,3 +270,13 @@ This gives us the best of both worlds:
 
 Tevildo’s DB is intentionally **boring, explicit, and conservative** — exactly what you want for tax-related data.
 
+---
+
+## 11. US$ reference amounts (display only)
+
+The user thinks in dollars, so the Resumen and Categorías pages can show every amount in US$. That figure is a **reference, not a record** (decided by the user, 2026-12-14):
+
+- US$ = ARS ÷ the latest stored **dólar MEP** quote (`sell`), the same quote for every figure on the page, so totals, limits and headroom stay comparable. Percentages don't change. Monthly equivalents of annual limits are the annual figure ÷ 12, also an approximation.
+- It never feeds invoices (each keeps its own `fx_rate`), the Monotributo windows, the alerts or the exports. ARCA's calculations are always in pesos.
+- Quotes come from community APIs (dolarapi.com, ArgentinaDatos as fallback); BCRA's own API was unreachable when this was built. Each quote used is stored append-only in `fx_reference_rate`, so any US$ figure can be traced to its quote, and the last stored quote keeps working (shown as stale) while both providers are down.
+- The UI always shows the quote and its date next to the switch.

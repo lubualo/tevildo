@@ -32,7 +32,7 @@ def test_upload_requires_pdf_signature(client):
     # Declared as PDF, but the bytes are not a PDF
     resp = _upload(client, b"<html>not a pdf</html>")
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "Only PDF files are accepted"
+    assert resp.json()["detail"] == "Solo se aceptan archivos PDF."
 
 
 def test_upload_at_limit_is_accepted(client):

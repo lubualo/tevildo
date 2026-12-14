@@ -22,7 +22,7 @@ class SessionResponse(BaseModel):
 def login(body: LoginRequest, response: Response):
     # Sync endpoint: argon2 verification is CPU-bound and runs in the threadpool.
     if not verify_credentials(body.username, body.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario o contraseña incorrectos.")
     issue_session(response, amr=["pwd"])
     return SessionResponse(username=body.username)
 

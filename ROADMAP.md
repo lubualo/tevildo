@@ -317,6 +317,40 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-1
 
 ---
 
+## Phase 6.6 – UI Refresh and USD Reference
+
+**Goal:** Usable on phone, tablet and desktop, in one calm visual language, and readable in dollars.
+
+**Status:** Implemented (2026-12-14), pending review and deploy.
+
+Decided 2026-12-14: US$ uses the **dólar MEP**; quotes are fetched and stored append-only; one ARS/US$ switch (remembered per device) on Resumen and Categorías; the whole UI in Spanish.
+
+### Backend
+- [x] `fx_reference_rate` table (additive migration, append-only) and `services/fx_reference.py`: dolarapi.com first, ArgentinaDatos as fallback, at most hourly, last stored quote served as stale when both fail
+- [x] `GET /api/fx/usd` (session required), money as a decimal string, 503 when no quote exists
+- [x] `FX_FETCH_ENABLED` (tests and e2e off; e2e seeds a quote)
+- [x] User-facing API errors in Spanish
+
+### Frontend
+- [x] Visual system: paper/ink palette, one celeste accent, status colors only for exclusion, IBM Plex Sans, no emojis, toasts instead of `alert()`
+- [x] Responsive shell: top bar from `md` up, bottom tab bar on phones
+- [x] Upload moved into Facturas: dialog on desktop, bottom drawer on phones; `/upload` redirects
+- [x] Resumen: exclusion runway, recategorization panels, and a category ladder (scale to K plus the three nearest categories) instead of the 11-row table
+- [x] Categorías: one table with Ingresos / Cuota mensual / Límites físicos views, services/goods switch, your and the projected category highlighted
+- [x] ARS/US$ switch with the quote and its date always shown; approximate monthly equivalent (annual ÷ 12) of every annual limit
+- [x] Facturas: cards on phones, table from `md` up; delete moved to the invoice page
+- [x] Factura: stacked layout, PDF opens in a new tab below `lg`, sticky Guardar/Bloquear on phones
+- [x] Ajustes: current category select (no more clickable table rows), sign out on phones
+
+### Tests
+- [x] Unit/integration: provider parsing and validation, freshness, fallback, stale, append-only, API (`tests/test_fx_reference.py`)
+- [x] E2E: flows updated to the dialog upload and Spanish UI; `responsive.spec.ts` (phone and tablet: no sideways scroll, drawer vs dialog, ARS/US$ switch, monthly equivalents)
+
+### Definition of done
+- [ ] After the merge deploys: the MEP quote loads in production from `gru1` (or the fallback does), and `make verify-prod` still passes
+
+---
+
 ## Phase 7 – ARCA Connectivity (homologación)
 
 **Goal:** Prove ARCA web services work from the production host before building features on top.
@@ -390,6 +424,9 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-1
 - **Backup JSON stores money as floats** (`data/invoices.json`): fine at these magnitudes, but a lossless backup should write amounts as strings.
 - **Credit notes are not tracked**: an authorized invoice that is later cancelled needs a nota de crédito in ARCA; Tevildo has no record type for it, so the user leaves such invoices out (e.g. `00002-00000003`). Equivalent to netting only while the invoice and its credit note fall in the same Monotributo windows. Deferred to Phase 8 (decided 2026-12-13); how they count is open question 5 in `DATA_MODEL.md` §7.
 
+### External dependencies (accepted)
+- **The dollar quote comes from community APIs** (dolarapi.com, ArgentinaDatos): BCRA's own API reset connections when this was built. Acceptable because US$ is display only (never fiscal), every quote used is stored, and the last one keeps working when both are down. Revisit if BCRA's API becomes reachable from Vercel.
+
 ### Nice-to-Have
 - ~~ARCA version date parsing (currently uses fetch date as fallback)~~ **FIXED 2026-12-13** (Phase 6.5): parses "Valores de aplicación desde"; versions saved earlier keep their fetch dates (immutable, see `DATA_MODEL.md` §5)
 
@@ -398,7 +435,7 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-1
 ## Explicitly Deferred (Non-Goals)
 
 - Multi-user support
-- Mobile-first UX
+- Mobile-first UX (the UI is responsive down to phones since Phase 6.6, but not designed phone-first)
 - Paid infrastructure (everything must fit free tiers)
 - Fully automated/unattended invoice issuance (every invoice is confirmed by the user)
 

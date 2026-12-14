@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch, safeNextPath } from "@/lib/api";
+import { NETWORK_ERROR, apiFetch, safeNextPath } from "@/lib/api";
 
 function LoginForm() {
   const searchParams = useSearchParams();
@@ -28,18 +28,18 @@ function LoginForm() {
       });
 
       if (response.status === 401) {
-        setError("Invalid username or password.");
+        setError("Usuario o contraseña incorrectos.");
         return;
       }
       if (!response.ok) {
-        setError("Login failed. Please try again.");
+        setError("No se pudo iniciar sesión. Probá de nuevo.");
         return;
       }
 
       // Full navigation so every page starts fresh with the new session cookie.
       window.location.assign(safeNextPath(searchParams.get("next")));
     } catch {
-      setError("Could not reach the server. Please try again.");
+      setError(NETWORK_ERROR);
     } finally {
       setSubmitting(false);
     }
@@ -48,13 +48,13 @@ function LoginForm() {
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle>Sign in</CardTitle>
-        <CardDescription>Sign in to access your invoices.</CardDescription>
+        <CardTitle className="text-xl">Ingresar</CardTitle>
+        <CardDescription>Tus facturas y tu Monotributo, al día.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="username">Username</Label>
+            <Label htmlFor="username">Usuario</Label>
             <Input
               id="username"
               autoComplete="username"
@@ -65,7 +65,7 @@ function LoginForm() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password">Contraseña</Label>
             <Input
               id="password"
               type="password"
@@ -81,7 +81,7 @@ function LoginForm() {
             </p>
           )}
           <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? "Signing in..." : "Sign in"}
+            {submitting ? "Ingresando…" : "Ingresar"}
           </Button>
         </form>
       </CardContent>

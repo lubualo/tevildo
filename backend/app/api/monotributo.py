@@ -40,7 +40,7 @@ async def get_current_categories(db: Session = Depends(get_db)):
     if not current_version:
         raise HTTPException(
             status_code=404,
-            detail="No active category version found"
+            detail="No hay una tabla de categorías vigente."
         )
 
     # Get all limits for this version
@@ -124,7 +124,7 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
         logger.exception("ARCA scrape failed")
         raise HTTPException(
             status_code=502,
-            detail="Could not fetch category data from ARCA. Please try again later."
+            detail="No se pudo consultar la tabla de ARCA. Probá más tarde."
         )
     version_info, categories = scraped_data["version_info"], scraped_data["categories"]
     letters = sorted(c["category_letter"] for c in categories)
@@ -133,7 +133,7 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
         logger.error("ARCA table incomplete: categories %s", letters)
         raise HTTPException(
             status_code=502,
-            detail="ARCA's category table came back incomplete (it needs categories A to K). Nothing was saved."
+            detail="La tabla de ARCA llegó incompleta (necesita las categorías de la A a la K). No se guardó nada."
         )
 
     current_version = (
@@ -174,8 +174,8 @@ async def update_categories_from_arca(db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=409,
             detail=(
-                f"ARCA's new table starts on {version_info['valid_from']}, not after the current table "
-                f"({current_version.valid_from}). Nothing was saved."
+                f"La nueva tabla de ARCA empieza el {version_info['valid_from']}, no después de la actual "
+                f"({current_version.valid_from}). No se guardó nada."
             ),
         )
 
@@ -247,10 +247,10 @@ async def get_category_usage(db: Session = Depends(get_db)):
             # ARCA publishes its tables ahead of time; none of the stored ones is in force yet
             raise HTTPException(
                 status_code=404,
-                detail=f"The stored ARCA category table starts on {first.valid_from}; no table is in force on {today}."
+                detail=f"La tabla de ARCA guardada empieza el {first.valid_from}: ninguna está vigente el {today}."
             )
         raise HTTPException(
             status_code=404,
-            detail="No active category version found. Please update categories from ARCA."
+            detail="No hay una tabla de categorías vigente. Cargala desde ARCA en Categorías."
         )
     return status_to_json(status)

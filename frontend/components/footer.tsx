@@ -2,15 +2,15 @@ import Image from "next/image";
 
 export function Footer() {
   return (
-    <footer className="border-t mt-auto py-4">
-      <div className="container mx-auto px-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-        <span>Built by</span>
+    <footer className="hidden border-t py-4 md:block">
+      <div className="mx-auto flex max-w-6xl items-center justify-center gap-2 px-8 text-xs text-muted-foreground">
+        <span>Hecho por</span>
         <Image
           src="/panthra-logo-light.svg"
           alt="Panthra"
           width={40}
           height={10}
-          className="dark:invert opacity-70 hover:opacity-100 transition-opacity"
+          className="opacity-70 transition-opacity hover:opacity-100"
         />
       </div>
     </footer>
