@@ -317,11 +317,11 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-1
 
 ---
 
-## Phase 6.6 – UI Refresh and USD Reference
+## Phase 6.6 – UI Refresh and USD Reference [COMPLETED] ✅
 
 **Goal:** Usable on phone, tablet and desktop, in one calm visual language, and readable in dollars.
 
-**Status:** Implemented (2026-12-14), pending review and deploy.
+**Status:** ✅ Complete (2026-12-14). Deployed with #7; the MEP quote loads in production and `make verify-prod` passes (16/16).
 
 Decided 2026-12-14: US$ uses the **dólar MEP**; quotes are fetched and stored append-only; one ARS/US$ switch (remembered per device) on Resumen and Categorías; the whole UI in Spanish.
 
@@ -347,7 +347,7 @@ Decided 2026-12-14: US$ uses the **dólar MEP**; quotes are fetched and stored a
 - [x] E2E: flows updated to the dialog upload and Spanish UI; `responsive.spec.ts` (phone and tablet: no sideways scroll, drawer vs dialog, ARS/US$ switch, monthly equivalents)
 
 ### Definition of done
-- [ ] After the merge deploys: the MEP quote loads in production from `gru1` (or the fallback does), and `make verify-prod` still passes
+- [x] After the merge deploys: the MEP quote loads in production from `gru1` (first `/api/fx/usd` after the deploy returned 200 with an empty table, no provider warnings), and `make verify-prod` still passes (16/16, 2026-12-14)
 
 ---
 
