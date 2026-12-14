@@ -92,7 +92,7 @@ make copy-sqlite args="--verify-only"
 
 Moving the local data into a deployment (Neon + Blob) uses the same tool, `scripts/copy_data.py`, through `make copy-data` (see `DEPLOY.md`, "Moving the data").
 
-`scripts/copy_data.py` requires both sides to be at the same Alembic revision and refuses a non-empty target. A read-only pre-flight also requires every invoice to be complete (the lock rule) and every source PDF to match its SHA-256. It uploads PDFs write-once and re-hashes each one read back from the target, then copies every value verbatim in one transaction that commits only if every row, the all-time and rolling 12-month locked totals, and every PDF read through the target storage match.
+`scripts/copy_data.py` requires both sides to be at the same Alembic revision and refuses a non-empty target. A read-only pre-flight also requires every invoice to be complete (the lock rule) and every source PDF to match its SHA-256. It uploads PDFs write-once and re-hashes each one read back from the target, then copies every value verbatim in one transaction that commits only if every row, the all-time and per-window locked totals, and every PDF read through the target storage match.
 
 ---
 

@@ -8,6 +8,8 @@ from typing import Dict, List, Optional, Any
 import requests
 from bs4 import BeautifulSoup
 
+from app.services.windows import argentina_today
+
 class ARCAScraper:
     ARCA_URL = "https://www.afip.gob.ar/monotributo/categorias.asp"
 
@@ -54,12 +56,13 @@ class ARCAScraper:
         """
         Extract version metadata from page.
 
-        Looks for "Vigente desde DD/MM/YYYY" text.
+        Looks for "Valores de aplicación desde el DD/MM/YYYY" (or the older
+        "Vigente desde DD/MM/YYYY"); falls back to the fetch date.
 
         Returns:
             dict: {
                 'valid_from': 'YYYY-MM-DD',
-                'notes': 'Vigente desde DD/MM/YYYY - ARCA'
+                'notes': 'Valores de aplicación desde DD/MM/YYYY - ARCA'
             }
         """
         if not self.soup:
@@ -67,17 +70,18 @@ class ARCAScraper:
 
         page_text = self.soup.get_text()
 
-        # Look for "Vigente desde DD/MM/YYYY"
-        date_match = re.search(r'Vigente desde (\d{1,2})/(\d{1,2})/(\d{4})', page_text)
+        # ARCA writes "Valores de aplicación desde el 1/08/2026" (older pages: "Vigente desde")
+        date_match = re.search(
+            r'(?:Valores de aplicaci[oó]n desde(?: el)?|Vigente desde)\s+(\d{1,2})/(\d{1,2})/(\d{4})', page_text
+        )
 
         if date_match:
             day, month, year = date_match.groups()
             valid_from = f"{year}-{month.zfill(2)}-{day.zfill(2)}"
-            notes = f"Vigente desde {day}/{month}/{year} - ARCA"
+            notes = f"Valores de aplicación desde {day}/{month}/{year} - ARCA"
         else:
-            # Fallback: use current date if we can't find it
-            from datetime import date
-            today = date.today()
+            # Fallback: the fetch date (Argentina), noted as such
+            today = argentina_today()
             valid_from = today.isoformat()
             notes = f"ARCA category limits - fetched {today.isoformat()}"
 

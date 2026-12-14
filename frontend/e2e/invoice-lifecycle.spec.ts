@@ -74,11 +74,16 @@ test.describe("invoice lifecycle", () => {
     await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
     expect((await page.request.delete(`/api/invoices/${invoiceId}`)).status()).toBe(400);
 
-    // The locked invoice counts toward the rolling 12-month total
+    // The locked invoice counts in the exclusion window (money arrives as exact strings)
     const usage = await (await page.request.get("/api/monotributo/usage")).json();
-    expect(usage.rolling_12mo_total_ars).toBeGreaterThanOrEqual(123456.78);
+    expect(Number(usage.windows.exclusion.locked_total_ars)).toBeGreaterThanOrEqual(123456.78);
+    expect(usage.windows.exclusion.locked_total_ars).toMatch(/^\d+\.\d{2}$/);
     await page.goto("/");
-    await expect(page.getByText(/Rolling 12/i).first()).toBeVisible();
+    const exclusion = page.getByTestId("exclusion-card");
+    await expect(exclusion).toContainText("Exclusión: últimos 12 meses");
+    await expect(exclusion).toContainText("del límite de la categoría K");
+    await expect(page.getByTestId("current-recategorization-card")).toContainText("Recategorización en curso");
+    await expect(page.getByTestId("last-recategorization-card")).toContainText("Última recategorización");
   });
 
   test("lock is blocked while fields are missing or changes are unsaved", async ({ page }) => {

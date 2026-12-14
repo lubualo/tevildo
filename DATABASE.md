@@ -50,7 +50,7 @@ Represents one issued invoice and its immutable tax snapshot.
 
 **Purpose**
 - Reporting
-- Rolling 12‑month calculations
+- Monotributo windows: exclusión and recategorización (derived from `issue_date`, `locked_at`, `total_ars`; see DATA_MODEL.md §7)
 - Audit-safe persistence
 
 **Key fields**
@@ -80,8 +80,8 @@ Represents a published Monotributo regulation/table.
 **Key fields**
 - `id` (UUID, TEXT)
 - `name` – e.g. "2025-v1", "2025-v2"
-- `valid_from` – ISO-8601 date when this version becomes active
-- `valid_to` – ISO-8601 date when it expires (NULL if current)
+- `valid_from` – ISO-8601 date when this version becomes active (ARCA's "Valores de aplicación desde")
+- `valid_to` – ISO-8601 date when the next version starts (exclusive; NULL if current)
 - `notes` – optional description of regulatory changes
 - `created_at`
 
@@ -165,6 +165,19 @@ Audit trail of parsing attempts.
 - `confidence`
 - `warnings`
 - `extracted_json`
+
+---
+
+### 2.8 `user_settings`
+The single user's preferences (one row).
+
+**Key fields**
+- `id`
+- `company_name`
+- `current_category` – A–K, or NULL
+- `income_type` – `services` or `goods` (which limit column applies)
+- `activity_start_date` – ISO-8601 start of the Monotributo activity, or NULL (12+ months); used to annualize recategorizations
+- `created_at`, `updated_at`
 
 ---
 

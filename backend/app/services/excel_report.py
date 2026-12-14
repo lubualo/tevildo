@@ -1,44 +1,47 @@
 """
 Excel report generation service.
 
-Generates accountant-ready Excel reports with invoice summaries.
+Accountant-ready workbook: the Monotributo windows (services/report_summary.py),
+the locked invoices of those windows with the windows each one counts in, and
+a monthly breakdown. Amounts are written as Decimal, never float.
 """
-from datetime import date, timedelta
+from collections import defaultdict
 from decimal import Decimal
 from io import BytesIO
-from typing import List, Optional
 
 from openpyxl import Workbook
-from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from app.models.invoice import Invoice
-from app.models.settings import UserSettings
+from app.services.monotributo_status import MonotributoStatus
+from app.services.report_summary import NOT_APPLICABLE, status_summary
+from app.services.windows import is_audited
+
+SUMMARY_SHEET = "Summary"
+INVOICES_SHEET = "Invoices"
+MONTHLY_SHEET = "Monthly Breakdown"
+MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+WINDOW_COLUMNS = {  # invoices sheet: does the invoice count in each window?
+    "exclusion": "Exclusión",
+    "current_recategorization": "Recat. en curso",
+    "last_recategorization": "Última recat.",
+}
 
 
 class ExcelReportGenerator:
     """Generates Excel reports for Monotributo tracking."""
 
-    def __init__(
-        self,
-        invoices: List[Invoice],
-        settings: UserSettings,
-        date_from: date,
-        date_to: date,
-        category_info: Optional[dict] = None,
-    ):
-        self.invoices = invoices
-        self.settings = settings
-        self.date_from = date_from
-        self.date_to = date_to
-        self.category_info = category_info
+    def __init__(self, invoices: list[Invoice], status: MonotributoStatus):
+        self.invoices = invoices  # locked invoices inside the windows, by issue date
+        self.status = status
         self.wb = Workbook()
 
         # Styles
         self.header_font = Font(bold=True, size=12)
         self.title_font = Font(bold=True, size=14)
         self.currency_format = '#,##0.00'
-        self.date_format = 'DD/MM/YYYY'
+        self.percent_format = '0.00'
         self.header_fill = PatternFill(start_color="E0E0E0", end_color="E0E0E0", fill_type="solid")
         self.thin_border = Border(
             left=Side(style='thin'),
@@ -49,125 +52,59 @@ class ExcelReportGenerator:
 
     def generate(self) -> BytesIO:
         """Generate the complete Excel report."""
-        # Remove default sheet
         self.wb.remove(self.wb.active)
-
-        # Create sheets
         self._create_summary_sheet()
         self._create_invoices_sheet()
         self._create_monthly_sheet()
 
-        # Save to BytesIO
         output = BytesIO()
         self.wb.save(output)
         output.seek(0)
         return output
 
-    def _create_summary_sheet(self):
-        """Create the summary sheet with key metrics."""
-        ws = self.wb.create_sheet("Summary")
+    def _label(self, ws, row: int, label: str, value) -> None:
+        ws[f'A{row}'] = label
+        ws[f'A{row}'].font = self.header_font
+        ws[f'B{row}'] = value
 
-        # Title
+    def _create_summary_sheet(self):
+        """Company data, then one block per Monotributo window."""
+        ws = self.wb.create_sheet(SUMMARY_SHEET)
+        profile = self.status.profile
+
         ws['A1'] = "Monotributo Income Report"
         ws['A1'].font = Font(bold=True, size=16)
         ws.merge_cells('A1:D1')
 
-        # Company info
         row = 3
-        ws[f'A{row}'] = "Company:"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = self.settings.company_name or "Not set"
+        self._label(ws, row, "Company:", profile.company_name or "Not set")
+        self._label(ws, row + 1, "Income Type:", "Services" if profile.income_type == "services" else "Goods")
+        self._label(ws, row + 2, "Current Category:", profile.current_category or "Not set")
+        start = profile.activity_start_date
+        self._label(ws, row + 3, "Inicio de actividad:", f"{start:%d/%m/%Y}" if start else "Not set")
+        self._label(ws, row + 4, "Generado (fecha Argentina):", f"{self.status.today:%d/%m/%Y}")
+        self._label(ws, row + 5, "Facturas listadas:", len(self.invoices))
+        row += 6
 
-        row += 1
-        ws[f'A{row}'] = "Income Type:"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = "Services" if self.settings.income_type == "services" else "Goods"
-
-        row += 1
-        ws[f'A{row}'] = "Current Category:"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = self.settings.current_category or "Not set"
-
-        # Report period
-        row += 2
-        ws[f'A{row}'] = "Report Period"
-        ws[f'A{row}'].font = self.title_font
-        ws.merge_cells(f'A{row}:D{row}')
-
-        row += 1
-        ws[f'A{row}'] = "From:"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = self.date_from.strftime("%d/%m/%Y")
-
-        row += 1
-        ws[f'A{row}'] = "To:"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = self.date_to.strftime("%d/%m/%Y")
-
-        # Totals
-        row += 2
-        ws[f'A{row}'] = "Summary"
-        ws[f'A{row}'].font = self.title_font
-        ws.merge_cells(f'A{row}:D{row}')
-
-        total_ars = sum(float(inv.total_ars or 0) for inv in self.invoices)
-
-        row += 1
-        ws[f'A{row}'] = "Total Invoiced (ARS):"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = total_ars
-        ws[f'B{row}'].number_format = self.currency_format
-
-        row += 1
-        ws[f'A{row}'] = "Invoice Count:"
-        ws[f'A{row}'].font = self.header_font
-        ws[f'B{row}'] = len(self.invoices)
-
-        # Category usage if available
-        if self.category_info and self.settings.current_category:
-            row += 2
-            ws[f'A{row}'] = "Category Usage"
+        for block in status_summary(self.status):
+            row += 1
+            ws[f'A{row}'] = block.title
             ws[f'A{row}'].font = self.title_font
-            ws.merge_cells(f'A{row}:D{row}')
-
+            for summary_row in block.rows:
+                row += 1
+                ws[f'A{row}'] = summary_row.label
+                cell = ws[f'B{row}']
+                cell.value = NOT_APPLICABLE if summary_row.value is None else summary_row.value
+                if summary_row.value is not None and summary_row.kind == "money":
+                    cell.number_format = self.currency_format
+                elif summary_row.value is not None and summary_row.kind == "percent":
+                    cell.number_format = self.percent_format
             row += 1
-            ws[f'A{row}'] = "Category Limit:"
-            ws[f'A{row}'].font = self.header_font
-            ws[f'B{row}'] = self.category_info.get('limit', 0)
-            ws[f'B{row}'].number_format = self.currency_format
 
-            row += 1
-            ws[f'A{row}'] = "Usage:"
-            ws[f'A{row}'].font = self.header_font
-            ws[f'B{row}'] = f"{self.category_info.get('percentage', 0):.1f}%"
+        ws.column_dimensions['A'].width = 45
+        ws.column_dimensions['B'].width = 40
 
-            row += 1
-            ws[f'A{row}'] = "Remaining:"
-            ws[f'A{row}'].font = self.header_font
-            ws[f'B{row}'] = self.category_info.get('remaining', 0)
-            ws[f'B{row}'].number_format = self.currency_format
-
-        # Adjust column widths
-        ws.column_dimensions['A'].width = 25
-        ws.column_dimensions['B'].width = 20
-
-    def _create_invoices_sheet(self):
-        """Create the detailed invoices sheet."""
-        ws = self.wb.create_sheet("Invoices")
-
-        # Headers
-        headers = [
-            "Issue Date",
-            "Invoice #",
-            "Type",
-            "Client",
-            "Client Tax ID",
-            "Currency",
-            "Original Amount",
-            "FX Rate",
-            "Amount (ARS)",
-        ]
-
+    def _header(self, ws, headers: list[str]) -> None:
         for col, header in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col, value=header)
             cell.font = self.header_font
@@ -175,99 +112,57 @@ class ExcelReportGenerator:
             cell.border = self.thin_border
             cell.alignment = Alignment(horizontal='center')
 
-        # Data rows
+    def _create_invoices_sheet(self):
+        """Every listed invoice, with the windows it counts in."""
+        ws = self.wb.create_sheet(INVOICES_SHEET)
+        headers = [
+            "Issue Date", "Invoice #", "Type", "Client", "Client Tax ID", "Currency",
+            "Original Amount", "FX Rate", "Amount (ARS)", *WINDOW_COLUMNS.values(),
+        ]
+        self._header(ws, headers)
+        windows = {w.key: w for w in self.status.windows.all()}
+
         for row_num, inv in enumerate(self.invoices, 2):
-            ws.cell(row=row_num, column=1, value=inv.issue_date)
-            ws.cell(row=row_num, column=2, value=inv.invoice_number or "")
-            ws.cell(row=row_num, column=3, value=inv.invoice_type or "")
-            ws.cell(row=row_num, column=4, value=inv.client_name or "")
-            ws.cell(row=row_num, column=5, value=inv.client_tax_id or "")
-            ws.cell(row=row_num, column=6, value=inv.currency or "ARS")
+            values = [
+                inv.issue_date, inv.invoice_number or "", inv.invoice_type or "", inv.client_name or "",
+                inv.client_tax_id or "", inv.currency or "ARS",
+                inv.total_original, inv.fx_rate, inv.total_ars,
+                *("Sí" if windows[key].contains(inv.issue_date) else "No" for key in WINDOW_COLUMNS),
+            ]
+            for col, value in enumerate(values, 1):
+                cell = ws.cell(row=row_num, column=col, value=value)
+                cell.border = self.thin_border
+            ws.cell(row=row_num, column=7).number_format = self.currency_format
+            ws.cell(row=row_num, column=8).number_format = '#,##0.0000'
+            ws.cell(row=row_num, column=9).number_format = self.currency_format
 
-            orig_cell = ws.cell(row=row_num, column=7, value=float(inv.total_original or 0))
-            orig_cell.number_format = self.currency_format
-
-            fx_cell = ws.cell(row=row_num, column=8, value=float(inv.fx_rate or 1))
-            fx_cell.number_format = '#,##0.0000'
-
-            ars_cell = ws.cell(row=row_num, column=9, value=float(inv.total_ars or 0))
-            ars_cell.number_format = self.currency_format
-
-            # Apply borders
-            for col in range(1, 10):
-                ws.cell(row=row_num, column=col).border = self.thin_border
-
-        # Adjust column widths
-        widths = [12, 20, 8, 30, 15, 10, 18, 12, 18]
+        widths = [12, 20, 8, 30, 15, 10, 18, 12, 18, 12, 16, 14]
         for col, width in enumerate(widths, 1):
             ws.column_dimensions[get_column_letter(col)].width = width
 
-        # Add total row
-        if self.invoices:
-            total_row = len(self.invoices) + 2
-            ws.cell(row=total_row, column=8, value="TOTAL:").font = self.header_font
-            total_cell = ws.cell(
-                row=total_row,
-                column=9,
-                value=sum(float(inv.total_ars or 0) for inv in self.invoices)
-            )
-            total_cell.font = self.header_font
-            total_cell.number_format = self.currency_format
-
     def _create_monthly_sheet(self):
-        """Create monthly breakdown sheet."""
-        ws = self.wb.create_sheet("Monthly Breakdown")
-
-        # Group invoices by month
-        monthly_totals = {}
+        """Listed invoices by month, with a running total."""
+        ws = self.wb.create_sheet(MONTHLY_SHEET)
+        counts: dict[str, int] = defaultdict(int)
+        totals: dict[str, Decimal] = defaultdict(Decimal)
         for inv in self.invoices:
-            if inv.issue_date:
-                # Parse YYYY-MM-DD format
-                year_month = inv.issue_date[:7]  # "YYYY-MM"
-                if year_month not in monthly_totals:
-                    monthly_totals[year_month] = {"count": 0, "total": 0}
-                monthly_totals[year_month]["count"] += 1
-                monthly_totals[year_month]["total"] += float(inv.total_ars or 0)
+            if not is_audited(inv):
+                continue  # listed in the Invoices sheet, but has no amount to add
+            year_month = inv.issue_date[:7]  # locked invoices always have an issue date
+            counts[year_month] += 1
+            totals[year_month] += inv.total_ars
 
-        # Sort by month
-        sorted_months = sorted(monthly_totals.keys())
-
-        # Headers
-        headers = ["Month", "Invoice Count", "Total (ARS)", "Cumulative Total"]
-        for col, header in enumerate(headers, 1):
-            cell = ws.cell(row=1, column=col, value=header)
-            cell.font = self.header_font
-            cell.fill = self.header_fill
-            cell.border = self.thin_border
-            cell.alignment = Alignment(horizontal='center')
-
-        # Data rows
-        cumulative = 0
-        for row_num, month in enumerate(sorted_months, 2):
-            data = monthly_totals[month]
-            cumulative += data["total"]
-
-            # Format month as "Month YYYY"
+        self._header(ws, ["Month", "Invoice Count", "Total (ARS)", "Cumulative Total"])
+        cumulative = Decimal(0)
+        for row_num, month in enumerate(sorted(totals), 2):
+            cumulative += totals[month]
             year, month_num = month.split("-")
-            month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-            month_display = f"{month_names[int(month_num)-1]} {year}"
-
-            ws.cell(row=row_num, column=1, value=month_display)
-            ws.cell(row=row_num, column=2, value=data["count"])
-
-            total_cell = ws.cell(row=row_num, column=3, value=data["total"])
-            total_cell.number_format = self.currency_format
-
-            cum_cell = ws.cell(row=row_num, column=4, value=cumulative)
-            cum_cell.number_format = self.currency_format
-
-            # Apply borders
+            ws.cell(row=row_num, column=1, value=f"{MONTH_NAMES[int(month_num) - 1]} {year}")
+            ws.cell(row=row_num, column=2, value=counts[month])
+            ws.cell(row=row_num, column=3, value=totals[month]).number_format = self.currency_format
+            ws.cell(row=row_num, column=4, value=cumulative).number_format = self.currency_format
             for col in range(1, 5):
                 ws.cell(row=row_num, column=col).border = self.thin_border
 
-        # Adjust column widths
-        ws.column_dimensions['A'].width = 15
-        ws.column_dimensions['B'].width = 15
-        ws.column_dimensions['C'].width = 18
-        ws.column_dimensions['D'].width = 18
+        for col, width in zip("ABCD", (15, 15, 18, 18)):
+            ws.column_dimensions[col].width = width

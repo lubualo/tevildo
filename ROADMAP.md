@@ -277,6 +277,44 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 ---
 
+## Phase 6.5 – Monotributo Windows as ARCA Computes Them
+
+**Goal:** The totals Tevildo shows match the two windows ARCA actually uses, so the category and exclusion figures can be trusted before issuance (Phase 8) relies on them.
+
+**Context:** The Monotributo law (Annex to Ley 24.977) uses two different windows, and one rolling total (`services/usage.py`, 366 days in floats) used to stand in for both:
+- **Recategorización** (art. 9): every semester, gross income of the 12 closed calendar months ending June 30 (due by August 5) or December 31 (due by February 5) sets the category.
+- **Exclusión** (art. 20 a): rolling; at each new income, the last 12 months including that income must stay under the category K limit.
+
+Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-12-14: the rolling window takes the most pessimistic reading, the recategorization uses the table in force on its date, and annualization counts the start month whole (ARCA's example). Still open: issue date vs devengado, and which K applies when the exclusion window spans two tables.
+
+### Backend
+- [x] One window module (`services/windows.py`) used by the dashboard, Excel, accountant ZIP, `copy_data` and `verify_deployment`; `services/usage.py` removed
+- [x] Rolling window in months, not days (the 12 full months before the income's month plus that month: the most pessimistic reading), on Argentina's date instead of the server's UTC date
+- [x] Recategorization windows: the semester in progress and the last closed one, with total, projected category, headroom, and annualization under 12 months of activity (`user_settings.activity_start_date`, additive migration)
+- [x] Exclusion check against category K (today's table), plus every locked invoice judged against K of the table in force at its issue date
+- [x] Unlocked invoices inside each window reported as "pending" (not added to the audited total)
+- [x] `Decimal` end to end; the usage API sends money as exact decimal strings
+- [x] ARCA table dates parsed ("Valores de aplicación desde"); a new version only when the limits change, closing the previous one where it starts
+- [ ] Credit notes subtract from the windows: deferred to Phase 8 (see Known Issues)
+
+### Frontend
+- [x] Dashboard shows the three windows with their date ranges ("Exclusión: últimos 12 meses", "Recategorización en curso (ene–dic 2026)", "Última recategorización (jul 2025–jun 2026)"), plus pending invoices
+- [x] Alerts match the rules: only the rolling total against category K is warning/danger; going over your own category is information (projected category and headroom)
+- [x] Settings: activity start date (inicio de actividad)
+
+### Tests
+- [x] Unit tests for window edges: boundary days, semester rollovers (Dec 31 → Jan 1, Jun 30 → Jul 1), leap years, Argentina's date (`tests/test_windows.py`)
+- [x] Unit tests for the rules: table by date, annualization, K vs own category, pending, history (`tests/test_monotributo_status.py`)
+- [x] Usage, exports, `copy_data`, `verify_deployment`, scraper versioning and settings tests updated; e2e checks the dashboard windows
+
+### Definition of done
+- [x] For the local data, the recategorization total for Jan–Dec 2026 and the rolling total match a hand calculation (ARS 41,147,180.87 both on 2026-12-13; annualized Jan–Dec 44,887,833.68 → projected F)
+- [x] Exports (Excel, ZIP, `verify-prod`) use the same windows as the dashboard
+- [ ] After the merge deploys: set "Inicio de actividad" in production Settings (the column only exists once the deploy migrates), then `make verify-prod` passes
+- [x] Window rules decided (`DATA_MODEL.md` §7, 2026-12-14); issue date vs devengado still open
+
+---
+
 ## Phase 7 – ARCA Connectivity (homologación)
 
 **Goal:** Prove ARCA web services work from the production host before building features on top.
@@ -301,7 +339,7 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 - [ ] `invoice_template` table (client, client country/tax ID, concept, currency, amount, description, invoice type, punto de venta)
 - [ ] Factura E via WSFEXv1 (`FEXAuthorize`, export type = services, USD + cotización)
 - [ ] Factura C via WSFEv1 (`FECAESolicitar`, concepto = servicios, service period + due date)
-- [ ] Pre-issue Monotributo check: projected rolling total vs category limit (warn/block)
+- [ ] Pre-issue Monotributo check: projected totals of both windows from Phase 6.5 vs category and K limits (warn/block)
 - [ ] Idempotency: on timeout/error, query last authorized number before any retry
 - [ ] PDF generation (reportlab) with mandatory ARCA QR code
 - [ ] Issued invoice created already locked; FX snapshot = rate declared to ARCA (`fx_source = "ARCA"`)
@@ -348,10 +386,10 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 - **4.5 MB response cap on Vercel Functions**: the accountant ZIP and the full backup are built in memory and returned in one response (today ~0.8 MB for 10 PDFs, so roughly 50 invoices of headroom). Fix when needed: stream them, or write the archive to Blob and hand out a short-lived download.
 - **Sync Blob calls block the event loop**: `BlobStorage` uses the SDK's sync API inside `async def` routes. Harmless for one user; move to the async API or a threadpool if requests ever overlap.
 - **Backup JSON stores money as floats** (`data/invoices.json`): fine at these magnitudes, but a lossless backup should write amounts as strings.
-- **Credit notes are not tracked**: an authorized invoice that is later cancelled needs a nota de crédito in ARCA; Tevildo has no record type for it, so the user leaves such invoices out (e.g. `00002-00000003`).
+- **Credit notes are not tracked**: an authorized invoice that is later cancelled needs a nota de crédito in ARCA; Tevildo has no record type for it, so the user leaves such invoices out (e.g. `00002-00000003`). Equivalent to netting only while the invoice and its credit note fall in the same Monotributo windows. Deferred to Phase 8 (decided 2026-12-13); how they count is open question 5 in `DATA_MODEL.md` §7.
 
 ### Nice-to-Have
-- ARCA version date parsing (currently uses fetch date as fallback)
+- ~~ARCA version date parsing (currently uses fetch date as fallback)~~ **FIXED 2026-12-13** (Phase 6.5): parses "Valores de aplicación desde"; versions saved earlier keep their fetch dates (immutable, see `DATA_MODEL.md` §5)
 
 ---
 

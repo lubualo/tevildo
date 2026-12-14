@@ -2,19 +2,34 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { type UsageResponse } from "@/lib/schemas/usage";
+import { type UsageResponse, usageSchema } from "@/lib/schemas/usage";
 import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { ErrorAlert } from "@/components/error-alert";
+import {
+  CategoryTableRows,
+  ExclusionCard,
+  RecategorizationCard,
+} from "@/components/monotributo-status";
+
+type UsageResult = LoadResult<UsageResponse | null>;
+
+async function requestUsage(): Promise<UsageResult> {
+  const result = await loadJson<unknown>("/api/monotributo/usage", "Failed to fetch usage data");
+  if (result.error !== null || result.data === null) {
+    return { data: null, error: result.error ?? "Failed to fetch usage data" };
+  }
+  const parsed = usageSchema.safeParse(result.data);
+  return parsed.success
+    ? { data: parsed.data, error: null }
+    : { data: null, error: "Unexpected response from the server. Please reload." };
+}
 
 export default function DashboardPage() {
   const [data, setData] = useState<UsageResponse | null>(null);
@@ -22,10 +37,7 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const requestUsage = () =>
-    loadJson<UsageResponse>("/api/monotributo/usage", "Failed to fetch usage data");
-
-  const applyUsage = (result: LoadResult<UsageResponse | null>) => {
+  const applyUsage = (result: UsageResult) => {
     setData(result.data);
     setError(result.error);
     setLoading(false);
@@ -42,54 +54,6 @@ export default function DashboardPage() {
     // State is applied in the promise callback, not in the effect body
     requestUsage().then(applyUsage);
   }, []);
-
-  const formatCurrency = (value: number) => {
-    return value.toLocaleString("es-AR", {
-      style: "currency",
-      currency: "ARS",
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    });
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("es-AR", {
-      month: "short",
-      year: "numeric",
-    });
-  };
-
-  const getStatusIndicator = (status: string) => {
-    switch (status) {
-      case "safe":
-        return <span className="text-2xl">🟢</span>;
-      case "warning":
-        return <span className="text-2xl">🟡</span>;
-      case "danger":
-        return <span className="text-2xl">🔴</span>;
-      default:
-        return <span className="text-2xl">⚪</span>;
-    }
-  };
-
-  const getProgressBar = (percentage: number) => {
-    const clamped = Math.min(Math.max(percentage, 0), 100);
-    let colorClass = "bg-green-500";
-    if (percentage >= 90) {
-      colorClass = "bg-red-500";
-    } else if (percentage >= 70) {
-      colorClass = "bg-yellow-500";
-    }
-
-    return (
-      <div className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-        <div
-          className={`h-full ${colorClass} transition-all`}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-    );
-  };
 
   const handleCategoryClick = async (category: string) => {
     setActionError(null);
@@ -139,6 +103,8 @@ export default function DashboardPage() {
     );
   }
 
+  const activityStartMissing = data.activity_start_date === null;
+
   return (
     <div className="container mx-auto p-8">
       {actionError && (
@@ -153,110 +119,47 @@ export default function DashboardPage() {
           {data.company_name || "Welcome to Tevildo"}
         </h1>
         <p className="text-muted-foreground">
-          Monotributo income tracking dashboard
+          Monotributo income tracking dashboard · {data.current_category ? `Categoría ${data.current_category}` : "Category not set"}
         </p>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-        <Card className="p-6">
-          <div className="text-sm text-muted-foreground mb-1">
-            Rolling 12-Month Total
-          </div>
-          <div className="text-3xl font-bold">
-            {formatCurrency(data.rolling_12mo_total_ars)}
-          </div>
-          <div className="text-xs text-muted-foreground mt-2">
-            {formatDate(data.date_range.from)} - {formatDate(data.date_range.to)}
-          </div>
-        </Card>
-
-        <Card className="p-6">
-          <div className="text-sm text-muted-foreground mb-1">Current Category</div>
-          {data.current_category ? (
-            <>
-              <div className="text-3xl font-bold">Category {data.current_category}</div>
-              <div className="text-xs text-muted-foreground mt-2">
-                Click any row below to change
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="text-2xl font-bold text-muted-foreground">Not Set</div>
-              <div className="text-xs text-muted-foreground mt-2">
-                Click a category below to select
-              </div>
-            </>
-          )}
-        </Card>
-
-        <Card className="p-6">
-          <div className="text-sm text-muted-foreground mb-1">Invoices (12mo)</div>
-          <div className="text-3xl font-bold">{data.invoice_count}</div>
-          <div className="text-xs text-muted-foreground mt-2">
-            Only locked invoices counted
-          </div>
-        </Card>
+      {/* The windows ARCA uses (Annex Ley 24.977 arts. 9 and 20 a) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
+        <ExclusionCard data={data} />
+        <RecategorizationCard
+          totals={data.windows.current_recategorization}
+          recat={data.recategorizations.current}
+          activityStartMissing={activityStartMissing}
+          testId="current-recategorization-card"
+        />
+        <RecategorizationCard
+          totals={data.windows.last_recategorization}
+          recat={data.recategorizations.last}
+          activityStartMissing={false}
+          testId="last-recategorization-card"
+        />
       </div>
 
-      {/* Category Usage Table */}
+      {/* Category table (today's) */}
       <div>
-        <h2 className="text-2xl font-semibold mb-4">Category Usage</h2>
+        <h2 className="text-2xl font-semibold mb-1">Categorías</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          Tabla {data.table.name}, vigente desde el {data.table.valid_from.split("-").reverse().join("/")}.
+          &ldquo;Alcanza&rdquo; compara el total de la recategorización en curso
+          {data.recategorizations.current.annualized ? " (anualizado)" : ""}.
+        </p>
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[80px]">Category</TableHead>
-                <TableHead className="text-right">Annual Limit</TableHead>
-                <TableHead className="text-right">Your Total</TableHead>
-                <TableHead className="w-[200px]">Usage</TableHead>
-                <TableHead className="text-right">Remaining</TableHead>
-                <TableHead className="w-[60px] text-center">Status</TableHead>
+                <TableHead className="w-[100px]">Categoría</TableHead>
+                <TableHead className="text-right">Límite anual</TableHead>
+                <TableHead className="text-center">Recategorización en curso</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.categories.slice().reverse().map((cat) => (
-                <TableRow
-                  key={cat.category_letter}
-                  className={`cursor-pointer hover:bg-muted/50 ${
-                    cat.is_current ? "bg-primary/5" : ""
-                  }`}
-                  onClick={() => handleCategoryClick(cat.category_letter)}
-                >
-                  <TableCell className="font-bold text-lg">
-                    {cat.is_current && (
-                      <Badge variant="default" className="mr-2">
-                        ✓
-                      </Badge>
-                    )}
-                    {cat.category_letter}
-                  </TableCell>
-                  <TableCell className="text-right font-mono">
-                    {formatCurrency(cat.limit)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono">
-                    {formatCurrency(cat.used)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      {getProgressBar(cat.percentage)}
-                      <span className="text-sm font-medium w-16 text-right">
-                        {cat.percentage.toFixed(1)}%
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell
-                    className={`text-right font-mono ${
-                      cat.remaining < 0 ? "text-red-500" : ""
-                    }`}
-                  >
-                    {formatCurrency(cat.remaining)}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {getStatusIndicator(cat.status)}
-                  </TableCell>
-                </TableRow>
-              ))}
+              <CategoryTableRows data={data} onSelect={handleCategoryClick} />
             </TableBody>
           </Table>
         </div>
@@ -266,7 +169,8 @@ export default function DashboardPage() {
             <strong>Income type:</strong> {data.income_type === "services" ? "Services (Locaciones)" : "Goods (Venta de bienes)"}
           </p>
           <p className="mt-1">
-            Click any category row to set it as your current category. Only locked invoices from the last 12 months are included in calculations.
+            Click (or press Enter on) a category row to set it as your current category. Totals count locked
+            invoices only; unlocked invoices are shown as pending.
           </p>
         </div>
       </div>
