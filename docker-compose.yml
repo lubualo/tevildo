@@ -151,6 +151,8 @@ services:
       # The test browser reaches the app at http://frontend-e2e:3000 (not
       # localhost), where browsers drop Secure cookies. Test stack only.
       - COOKIE_SECURE=False
+      # No calls to the dollar-rate providers: e2e_prepare seeds one MEP quote
+      - FX_FETCH_ENABLED=False
     command:
       - sh
       - -c

@@ -22,6 +22,17 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
   return response;
 }
 
+/** End the session and go to the login page. */
+export async function logout(): Promise<void> {
+  try {
+    await apiFetch("/api/auth/logout", { method: "POST" });
+  } finally {
+    // Full navigation on purpose: logout must drop all client-side state.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/login");
+  }
+}
+
 /** Only allow same-site relative redirect targets (blocks //evil.com and URLs). */
 export function safeNextPath(next: string | null | undefined): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) {
@@ -29,6 +40,9 @@ export function safeNextPath(next: string | null | undefined): string {
   }
   return next;
 }
+
+/** Shown when the request never got an answer (offline, server down). */
+export const NETWORK_ERROR = "No se pudo conectar con el servidor. Probá de nuevo.";
 
 /** Upload limit enforced by the backend (Vercel Functions cap bodies at 4.5 MB). */
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -59,7 +73,7 @@ export async function apiErrorMessage(response: Response, fallback: string): Pro
     // Not JSON (e.g. proxy error page): use the fallback
   }
   if (response.status >= 500) {
-    return `${fallback} (server error, please try again)`;
+    return `${fallback} (error del servidor, probá de nuevo)`;
   }
   return fallback;
 }
@@ -74,10 +88,10 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
   try {
     response = await apiFetch(path);
   } catch {
-    return "Could not reach the server. Please try again.";
+    return NETWORK_ERROR;
   }
   if (!response.ok) {
-    return apiErrorMessage(response, "Export failed");
+    return apiErrorMessage(response, "No se pudo exportar");
   }
 
   const disposition = response.headers.get("Content-Disposition") ?? "";
@@ -117,6 +131,6 @@ export async function loadJson<T>(
     }
     return { data: (await response.json()) as T, error: null };
   } catch {
-    return { data: null, error: "Could not reach the server. Please try again." };
+    return { data: null, error: NETWORK_ERROR };
   }
 }

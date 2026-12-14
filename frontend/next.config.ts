@@ -9,6 +9,10 @@ const backendUrl =
 const nextConfig: NextConfig = {
   // The e2e stack's browser reaches the dev server by its compose hostname.
   allowedDevOrigins: ["frontend-e2e"],
+  async redirects() {
+    // Upload moved into a dialog on the invoices page; old bookmarks land there
+    return [{ source: "/upload", destination: "/invoices", permanent: false }];
+  },
   async rewrites() {
     if (!backendUrl) return [];
     return [{ source: "/api/:path*", destination: `${backendUrl}/api/:path*` }];

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, make_engine
 from app.models import (
+    FxReferenceRate,
     Invoice,
     InvoiceParseAttempt,
     MonotributoCategoryLimit,
@@ -124,6 +125,9 @@ def seeded(dbs, src_storage):
                                   confidence=Decimal("0.95"), created_at=datetime(2026, 11, 30, 12, 0, 1)))
         tag = Tag(id=str(uuid.uuid4()), name="deel")
         recent.tags.append(tag)
+        s.add(FxReferenceRate(id=str(uuid.uuid4()), kind="MEP", source="dolarapi",
+                              quoted_at=datetime(2026, 11, 30, 14, 1), buy=Decimal("1664.4000"),
+                              sell=Decimal("1664.4000"), fetched_at=datetime(2026, 11, 30, 14, 5)))
         s.commit()
     return dbs
 
@@ -159,7 +163,7 @@ def test_preflight_flags_incomplete_invoice(seeded, src_storage, dst_storage):
 
     report = _preflight(seeded, src_storage, dst_storage)
 
-    assert any("no number" in p and "missing invoice number" in p for p in report.problems)
+    assert any("no number" in p and "missing número" in p for p in report.problems)
 
 
 def test_preflight_flags_missing_and_tampered_source_pdfs(seeded, src_storage, dst_storage, tmp_path):

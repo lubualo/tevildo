@@ -55,8 +55,8 @@ def test_locking_an_empty_invoice_is_refused(client, db_session):
     resp = client.post(f"/api/invoices/{invoice_id}/lock")
     assert resp.status_code == 422
     assert resp.json()["detail"] == (
-        "Cannot lock: missing issue date, invoice type, invoice number, currency, total (ARS). "
-        "Fill these in and save first."
+        "No se puede bloquear: faltan datos (fecha de emisión, tipo, número, moneda, total en pesos). "
+        "Completalos y guardá primero."
     )
     assert db_session.get(Invoice, invoice_id).locked_at is None
 
@@ -68,7 +68,7 @@ def test_foreign_currency_invoice_needs_exchange_rate(client):
     assert client.put(f"/api/invoices/{invoice_id}", json=payload).json()["missing_lock_fields"] == ["fx_rate"]
     resp = client.post(f"/api/invoices/{invoice_id}/lock")
     assert resp.status_code == 422
-    assert "exchange rate" in resp.json()["detail"]
+    assert "tipo de cambio" in resp.json()["detail"]
 
 
 def test_complete_invoice_locks(client):
@@ -86,7 +86,7 @@ def test_locked_invoice_cannot_be_deleted(client, api_storage, db_session):
 
     resp = client.delete(f"/api/invoices/{invoice_id}")
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "Locked invoices cannot be deleted"
+    assert resp.json()["detail"] == "Las facturas bloqueadas no se pueden eliminar."
 
     # Row, file record and stored PDF are all still there
     assert client.get(f"/api/invoices/{invoice_id}").json()["locked_at"] is not None

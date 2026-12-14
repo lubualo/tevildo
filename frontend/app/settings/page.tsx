@@ -1,85 +1,118 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Download, LogOut } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { type UserSettings } from "@/lib/schemas/settings";
-import { apiErrorMessage, apiFetch, downloadFile } from "@/lib/api";
+import { NETWORK_ERROR, apiErrorMessage, apiFetch, downloadFile, logout } from "@/lib/api";
 import { ErrorAlert } from "@/components/error-alert";
+import { Page, PageHeader, Panel } from "@/components/page";
+
+const CATEGORY_LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"];
+
+type ExportKind = "excel" | "zip" | "backup";
+
+const EXPORTS: { kind: ExportKind; label: string; busy: string; description: string; fallbackName: string }[] = [
+  {
+    kind: "excel",
+    label: "Reporte en Excel",
+    busy: "Preparando el Excel…",
+    description: "Las ventanas del Monotributo (exclusión y recategorizaciones) con sus facturas bloqueadas y el detalle por mes.",
+    fallbackName: "tevildo-report.xlsx",
+  },
+  {
+    kind: "zip",
+    label: "ZIP con los PDF",
+    busy: "Preparando el ZIP…",
+    description: "Los PDF de las facturas bloqueadas de esas ventanas, agrupados por mes, más el Excel. Para tu contador.",
+    fallbackName: "tevildo-invoices.zip",
+  },
+  {
+    kind: "backup",
+    label: "Copia de seguridad completa",
+    busy: "Preparando la copia…",
+    description: "Todas las facturas en cualquier estado, sus PDF y los datos.",
+    fallbackName: "tevildo-backup.zip",
+  },
+];
 
 export default function SettingsPage() {
-  const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<ExportKind | null>(null);
 
-  // Form state
   const [companyName, setCompanyName] = useState("");
   const [incomeType, setIncomeType] = useState<"services" | "goods">("services");
+  const [currentCategory, setCurrentCategory] = useState<string>("");
   const [activityStart, setActivityStart] = useState("");
+
+  const applySettings = (data: UserSettings) => {
+    setCompanyName(data.company_name || "");
+    setIncomeType(data.income_type);
+    setCurrentCategory(data.current_category || "");
+    setActivityStart(data.activity_start_date || "");
+  };
 
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        setLoading(true);
         const response = await apiFetch("/api/settings");
         if (!response.ok) {
-          throw new Error(await apiErrorMessage(response, "Failed to fetch settings"));
+          setError(await apiErrorMessage(response, "No se pudieron cargar los ajustes"));
+          return;
         }
-        const data: UserSettings = await response.json();
-        setSettings(data);
-        setCompanyName(data.company_name || "");
-        setIncomeType(data.income_type);
-        setActivityStart(data.activity_start_date || "");
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Unknown error");
+        applySettings(await response.json());
+      } catch {
+        setError(NETWORK_ERROR);
       } finally {
         setLoading(false);
       }
     };
-
     fetchSettings();
   }, []);
 
-  const handleSave = async () => {
+  const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
     try {
-      setSaving(true);
-      setError(null);
-      setSuccessMessage(null);
-
       const response = await apiFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           company_name: companyName || null,
           income_type: incomeType,
+          current_category: currentCategory || null,
           activity_start_date: activityStart || null,
         }),
       });
-
       if (!response.ok) {
-        throw new Error(await apiErrorMessage(response, "Failed to save settings"));
+        setError(await apiErrorMessage(response, "No se pudieron guardar los ajustes"));
+        return;
       }
-
-      const data: UserSettings = await response.json();
-      setSettings(data);
-      setSuccessMessage("Settings saved successfully!");
-
-      // Clear success message after 3 seconds
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
+      applySettings(await response.json());
+      toast.success("Ajustes guardados");
+    } catch {
+      setError(NETWORK_ERROR);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleExport = async (kind: "excel" | "zip" | "backup", fallbackName: string) => {
+  const handleExport = async (kind: ExportKind, fallbackName: string) => {
     setExporting(kind);
     setExportError(null);
     try {
@@ -91,194 +124,147 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="container mx-auto p-8">
-        <p>Loading settings...</p>
-      </div>
+      <Page className="max-w-2xl">
+        <Skeleton className="mb-8 h-12 w-48" />
+        <Skeleton className="mb-4 h-40" />
+        <Skeleton className="h-72" />
+      </Page>
     );
   }
 
   return (
-    <div className="container mx-auto p-8 max-w-2xl">
-      {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold">Settings</h1>
-        <p className="text-muted-foreground">
-          Configure your Tevildo preferences
-        </p>
-      </div>
+    <Page className="max-w-2xl">
+      <PageHeader title="Ajustes" description="Tus datos, tu situación en el Monotributo y las exportaciones." />
 
-      {/* Success message */}
-      {successMessage && (
-        <div className="mb-4 p-3 bg-green-50 dark:bg-green-950 text-green-900 dark:text-green-100 rounded-md text-sm">
-          {successMessage}
-        </div>
-      )}
+      <form onSubmit={handleSave} className="space-y-4">
+        {error && <ErrorAlert message={error} />}
 
-      {/* Error message */}
-      {error && (
-        <div className="mb-4">
-          <ErrorAlert message={error} />
-        </div>
-      )}
+        <Panel aria-labelledby="profile-title">
+          <h2 id="profile-title" className="mb-4 text-base font-semibold">
+            Tus datos
+          </h2>
+          <Label htmlFor="company_name">Nombre</Label>
+          <p id="company_name_help" className="text-sm text-muted-foreground">
+            Aparece en el resumen y en los reportes.
+          </p>
+          <Input
+            id="company_name"
+            aria-describedby="company_name_help"
+            placeholder="Tu nombre o el de tu empresa"
+            value={companyName}
+            onChange={(e) => setCompanyName(e.target.value)}
+            className="mt-2"
+          />
+        </Panel>
 
-      {/* Company Settings */}
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Company Information</CardTitle>
-          <CardDescription>
-            This name will appear in the dashboard header and future reports
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="company_name">Company Name</Label>
-              <Input
-                id="company_name"
-                type="text"
-                placeholder="Your company or name"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+        <Panel aria-labelledby="monotributo-title" className="space-y-6">
+          <h2 id="monotributo-title" className="text-base font-semibold">
+            Monotributo
+          </h2>
 
-      {/* Monotributo Settings */}
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Monotributo Configuration</CardTitle>
-          <CardDescription>
-            Configure how category limits are calculated
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div>
-              <Label>Income Type</Label>
-              <p className="text-sm text-muted-foreground mb-3">
-                Select whether you primarily provide services or sell goods. This affects which category limits apply to you.
-              </p>
-              <div className="flex gap-4">
-                <label className="flex items-center gap-2 cursor-pointer">
+          <fieldset>
+            <legend className="text-sm font-medium">Tipo de actividad</legend>
+            <p className="text-sm text-muted-foreground">Define qué límites de la tabla se aplican.</p>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:gap-6">
+              {(
+                [
+                  ["services", "Locaciones y servicios"],
+                  ["goods", "Venta de bienes"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value} className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="radio"
                     name="income_type"
-                    value="services"
-                    checked={incomeType === "services"}
-                    onChange={() => setIncomeType("services")}
-                    className="w-4 h-4"
+                    value={value}
+                    checked={incomeType === value}
+                    onChange={() => setIncomeType(value)}
+                    className="size-4 accent-ink"
                   />
-                  <span>Services (Locaciones y/o prestaciones)</span>
+                  {label}
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="income_type"
-                    value="goods"
-                    checked={incomeType === "goods"}
-                    onChange={() => setIncomeType("goods")}
-                    className="w-4 h-4"
-                  />
-                  <span>Goods (Venta de bienes)</span>
-                </label>
-              </div>
+              ))}
             </div>
+          </fieldset>
 
-            <div className="pt-4 border-t">
-              <Label htmlFor="activity_start_date">Inicio de actividad (alta en Monotributo)</Label>
-              <p className="text-sm text-muted-foreground mb-2" id="activity_start_help">
-                With less than 12 months of activity, ARCA annualizes your income at each recategorization
-                (once a full calendar semester has passed). Leave empty if you have 12 months or more.
-              </p>
-              <Input
-                id="activity_start_date"
-                type="date"
-                aria-describedby="activity_start_help"
-                value={activityStart}
-                onChange={(e) => setActivityStart(e.target.value)}
-                className="w-48"
-              />
-            </div>
-
-            {settings?.current_category && (
-              <div className="pt-4 border-t">
-                <Label>Current Category</Label>
-                <p className="text-sm text-muted-foreground">
-                  Category <strong>{settings.current_category}</strong> - Change this from the dashboard by clicking on a category row.
-                </p>
-              </div>
-            )}
+          <div>
+            <Label htmlFor="current_category">Tu categoría actual</Label>
+            <p id="current_category_help" className="text-sm text-muted-foreground">
+              La que tenés hoy en ARCA. El resumen calcula tu margen contra ella.
+            </p>
+            <Select value={currentCategory} onValueChange={setCurrentCategory}>
+              <SelectTrigger id="current_category" aria-describedby="current_category_help" className="mt-2 w-40">
+                <SelectValue placeholder="Elegí" />
+              </SelectTrigger>
+              <SelectContent>
+                {CATEGORY_LETTERS.map((letter) => (
+                  <SelectItem key={letter} value={letter}>
+                    Categoría {letter}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Save Button */}
-      <div className="flex justify-end">
-        <Button onClick={handleSave} disabled={saving}>
-          {saving ? "Saving..." : "Save Settings"}
+          <div>
+            <Label htmlFor="activity_start_date">Inicio de actividad</Label>
+            <p className="text-sm text-muted-foreground" id="activity_start_help">
+              Con menos de 12 meses de actividad, ARCA anualiza tus ingresos en cada recategorización (una vez cumplido
+              un semestre calendario completo). Dejalo vacío si tenés 12 meses o más.
+            </p>
+            <Input
+              id="activity_start_date"
+              type="date"
+              aria-describedby="activity_start_help"
+              value={activityStart}
+              onChange={(e) => setActivityStart(e.target.value)}
+              className="mt-2 w-48"
+            />
+          </div>
+        </Panel>
+
+        <div className="flex justify-end">
+          <Button type="submit" disabled={saving} className="w-full sm:w-auto">
+            {saving ? "Guardando…" : "Guardar ajustes"}
+          </Button>
+        </div>
+      </form>
+
+      <Panel aria-labelledby="exports-title" className="mt-8">
+        <h2 id="exports-title" className="text-base font-semibold">
+          Exportar
+        </h2>
+        <p className="mb-4 text-sm text-muted-foreground">Descargas para tu contador y para guardar.</p>
+        <ErrorAlert message={exportError} />
+        <ul className="divide-y">
+          {EXPORTS.map((item) => (
+            <li key={item.kind} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+              <div>
+                <p className="text-sm font-medium">{item.label}</p>
+                <p className="text-sm text-muted-foreground">{item.description}</p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={exporting !== null}
+                onClick={() => handleExport(item.kind, item.fallbackName)}
+                className="shrink-0"
+              >
+                <Download aria-hidden="true" />
+                {exporting === item.kind ? item.busy : "Descargar"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      <Panel className="mt-4 flex items-center justify-between gap-4 md:hidden">
+        <p className="text-sm text-muted-foreground">Cerrá la sesión en este dispositivo.</p>
+        <Button variant="outline" size="sm" onClick={logout}>
+          <LogOut aria-hidden="true" />
+          Salir
         </Button>
-      </div>
-
-      {/* Export & Backup */}
-      <Card className="mt-6">
-        <CardHeader>
-          <CardTitle>Export & Backup</CardTitle>
-          <CardDescription>
-            Download reports and backups of your data
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <ErrorAlert message={exportError} />
-            <div className="flex flex-col gap-3">
-              <div>
-                <Button
-                  variant="outline"
-                  className="w-full justify-start"
-                  disabled={exporting !== null}
-                  onClick={() => handleExport("excel", "tevildo-report.xlsx")}
-                >
-                  {exporting === "excel" ? "Preparing Excel..." : "Download Excel Report"}
-                </Button>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Monotributo windows (exclusión, recategorizaciones) with their locked invoices and monthly breakdown
-                </p>
-              </div>
-
-              <div>
-                <Button
-                  variant="outline"
-                  className="w-full justify-start"
-                  disabled={exporting !== null}
-                  onClick={() => handleExport("zip", "tevildo-invoices.zip")}
-                >
-                  {exporting === "zip" ? "Preparing ZIP..." : "Download ZIP with PDFs"}
-                </Button>
-                <p className="text-xs text-muted-foreground mt-1">
-                  PDFs of the windows&apos; locked invoices grouped by month + Excel report
-                </p>
-              </div>
-
-              <div className="pt-2 border-t">
-                <Button
-                  variant="outline"
-                  className="w-full justify-start"
-                  disabled={exporting !== null}
-                  onClick={() => handleExport("backup", "tevildo-backup.zip")}
-                >
-                  {exporting === "backup" ? "Preparing backup..." : "Download Full Backup"}
-                </Button>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Complete backup with all PDFs and data (all invoices, all statuses)
-                </p>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+      </Panel>
+    </Page>
   );
 }

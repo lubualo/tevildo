@@ -84,6 +84,7 @@ Set in `backend/.env` (gitignored, see `backend/.env.example`) or in Vercel proj
 | `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH`, `SESSION_SECRET` | Single-user login; generate with `make auth-setup` |
 | `SESSION_TTL_HOURS` | Session lifetime, default 12 |
 | `COOKIE_SECURE` | Default `true`; only the e2e stack turns it off |
+| `FX_FETCH_ENABLED` | Default `true`: fetch the dólar MEP for the ARS/US$ switch. Tests and the e2e stack turn it off (no network) |
 | `DEBUG` | Dev only: reload, API docs, tracebacks. Must be off in production |
 
 The backend refuses to start if the login variables are missing or invalid.
@@ -135,6 +136,7 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - `services/windows.py` - The Monotributo windows (exclusión: rolling 12 months; recategorización: closed semesters) and Argentina's date; every report gets its windows here
 - `services/monotributo_status.py` - Windows judged against the category tables (exclusion vs K, projected category, annualization, headroom); used by the usage endpoint, exports, `copy_data` and `verify_deployment`
 - `services/excel_report.py`, `services/zip_export.py` - Accountant exports
+- `services/fx_reference.py` - Dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos fallback), stored append-only in `fx_reference_rate`. **Display only**: never feeds invoices, windows or exports (DATA_MODEL.md §11)
 - `app/auth.py` - Credential check (argon2), signed session cookie (itsdangerous)
 
 ### Monotributo Logic
@@ -175,12 +177,13 @@ tevildo/
 ├── frontend/                 # Next.js + shadcn/ui
 │   ├── app/                  # Pages (App Router), incl. /login
 │   ├── components/           # UI components (shadcn in components/ui)
+│   ├── hooks/                # Client hooks (media queries)
 │   ├── lib/api.ts            # apiFetch, loadJson, error helpers
 │   ├── proxy.ts              # Redirect to /login without a session cookie
 │   └── e2e/                  # Playwright specs (make e2e)
 ├── backend/
 │   ├── app/
-│   │   ├── api/              # FastAPI routers (auth, invoices, monotributo, reports, settings)
+│   │   ├── api/              # FastAPI routers (auth, fx, invoices, monotributo, reports, settings)
 │   │   ├── models/           # SQLAlchemy ORM models
 │   │   ├── services/         # Parsing, storage, ARCA, exports
 │   │   ├── auth.py           # Session + credential logic
@@ -222,7 +225,7 @@ tevildo/
 ## Explicit Non-Goals
 
 - Multi-user support
-- Mobile-first UX
+- Mobile-first UX (the UI is responsive down to phones, but not designed phone-first)
 - Paid infrastructure (everything must fit free tiers)
 - Fully automated/unattended invoice issuance (every invoice is confirmed by the user)
 
@@ -256,7 +259,10 @@ Any non-trivial task (new feature, roadmap phase, schema change, refactor) start
 - Every feature or bug fix ships with tests at the lowest level that can catch the bug. `make test` must pass before a task is considered done.
 
 ### UX & UI
-- Use shadcn/ui components and Tailwind; keep a consistent, clean and calm visual language (spacing, typography, color for status only).
+- Before writing or modifying any frontend code, use the frontend-design skill.
+- Use shadcn/ui components and Tailwind; keep a consistent, clean and calm visual language (spacing, typography, color for status only). Tokens live in `app/globals.css` (paper/ink/celeste, status colors only for the exclusion window); layout pieces in `components/page.tsx`.
+- All UI text in Spanish (Argentine voseo), including user-facing API errors.
+- Responsive down to 360 px: check phone and tablet widths (`e2e/responsive.spec.ts`).
 - Every async action has loading, empty, success and error states, plus clear feedback (toasts or inline messages).
 - Destructive or irreversible actions (delete, lock, issue invoice to ARCA) require explicit confirmation showing exactly what will happen.
 - Forms: inline validation, sensible defaults, Argentine locale formatting (ARS, dates).

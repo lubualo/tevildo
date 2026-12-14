@@ -74,6 +74,7 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `monotributo` – category versions, ARCA update, Monotributo status (`/usage`: the windows against the limits)
 - `reports` – Excel summary, accountant ZIP, full backup
 - `settings` – user settings (company name, current category, income type, activity start date)
+- `fx` – the dólar MEP reference quote for the ARS/US$ switch (`/usd`)
 
 ### Services (`app/services/`)
 - `pdf_parser.py` – best-effort extraction from invoice PDFs; manual review is the fallback
@@ -83,8 +84,12 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `monotributo_status.py` – the windows judged against the category tables: exclusion vs K, projected category, annualization, headroom
 - `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
+- `fx_reference.py` – the dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos as fallback), stored append-only in `fx_reference_rate`
 
-Exchange rates are entered and snapshotted per invoice; there is no automatic FX lookup yet.
+Exchange rates of invoices are entered and snapshotted per invoice. The MEP quote is a separate, display-only reference: US$ figures are ARS ÷ the latest stored quote and never feed invoices, windows or exports (DATA_MODEL.md §11).
+
+### Outbound HTTP
+Only two kinds of calls leave the backend, both on explicit user paths and never at startup: the ARCA category page (the "Actualizar desde ARCA" button) and the dollar quote (at most once an hour, when a page with the ARS/US$ switch asks for it; `FX_FETCH_ENABLED=false` turns it off, as tests and the e2e stack do). A failed quote fetch falls back to the last stored quote.
 
 ---
 
@@ -144,7 +149,14 @@ Exchange rates are entered and snapshotted per invoice; there is no automatic FX
 ## 🧪 Testing
 
 - **Unit and integration (pytest, `make test`)**: services, parser, ARCA scraper (offline fixture), storage contract, auth and hardening, API flows against a real Postgres (`tevildo_test`), and a migration check that the Alembic head matches the models. Each test runs in a rolled-back transaction.
-- **End-to-end (Playwright, `make e2e`)**: login and upload → lock, on an isolated compose stack with its own database (`tevildo_e2e`), rebuilt on every run.
+- **End-to-end (Playwright, `make e2e`)**: login, upload → lock, and the responsive layouts (phone and tablet viewports, the ARS/US$ switch), on an isolated compose stack with its own database (`tevildo_e2e`), rebuilt on every run with a seeded MEP quote.
+
+## 🎨 User Interface
+
+- All Spanish (Argentine voseo), sentence case. One family (IBM Plex Sans), tabular figures for money.
+- A paper-and-ink palette with one celeste for interaction and "your category"; status colors (ok, atención, peligro) only for the exclusion window, the only real alert.
+- Responsive from 360 px: a top bar from `md` up, a bottom tab bar below. Upload is a dialog on desktop and a bottom drawer on phones. The invoice PDF is inline from `lg` up and opens in a new tab below.
+- Feedback through toasts (sonner) for actions and inline alerts for errors; skeletons while loading.
 
 ---
 

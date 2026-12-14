@@ -99,7 +99,7 @@ def test_session_grants_access_then_logout_revokes(anon_client):
 def test_bad_credentials_same_response(anon_client, username, password):
     resp = _login(anon_client, username, password)
     assert resp.status_code == 401
-    assert resp.json() == {"detail": "Invalid username or password"}
+    assert resp.json() == {"detail": "Usuario o contraseña incorrectos."}
     assert "set-cookie" not in resp.headers
 
 

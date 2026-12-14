@@ -1,218 +1,185 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { FileText } from "lucide-react";
 import {
-Table,
-TableBody,
-TableCell,
-TableHead,
-TableHeader,
-TableRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@/components/ui/table";
-import {
-AlertDialog,
-AlertDialogAction,
-AlertDialogCancel,
-AlertDialogContent,
-AlertDialogDescription,
-AlertDialogFooter,
-AlertDialogHeader,
-AlertDialogTitle,
-AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import { type Invoice } from "@/lib/schemas/invoice";
-import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { type LoadResult, loadJson } from "@/lib/api";
+import { formatArs, formatDate, formatInCurrency } from "@/lib/format";
 import { ErrorAlert } from "@/components/error-alert";
+import { InvoiceStatus } from "@/components/invoice-status";
+import { Page, PageHeader } from "@/components/page";
+import { UploadInvoiceButton } from "@/components/upload-invoice";
 
 interface InvoiceListResponse {
-invoices: Invoice[];
-total: number;
-skip: number;
-limit: number;
+  invoices: Invoice[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
+const requestInvoices = () => loadJson<InvoiceListResponse>("/api/invoices", "No se pudieron cargar las facturas");
+
+function TotalCell({ invoice }: { invoice: Invoice }) {
+  const foreign = invoice.currency && invoice.currency !== "ARS" && invoice.total_original !== null;
+  return (
+    <>
+      <span className="tabular-nums">{invoice.total_ars !== null ? formatArs(invoice.total_ars) : "—"}</span>
+      {foreign && (
+        <span className="block text-xs text-muted-foreground tabular-nums">
+          {formatInCurrency(invoice.total_original as number, invoice.currency as string)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="flex flex-col items-start gap-4 rounded-panel border border-dashed bg-surface p-8 sm:items-center sm:text-center">
+      <FileText className="size-6 text-muted-foreground" aria-hidden="true" />
+      <div>
+        <p className="font-medium">Todavía no hay facturas</p>
+        <p className="text-sm text-muted-foreground">Subí el PDF de tu primera factura para empezar.</p>
+      </div>
+      <UploadInvoiceButton />
+    </div>
+  );
+}
+
+/** Phones: one compact row per invoice, the whole row is the link. */
+function InvoiceList({ invoices }: { invoices: Invoice[] }) {
+  return (
+    <ul className="divide-y rounded-panel border bg-surface md:hidden">
+      {invoices.map((invoice) => (
+        <li key={invoice.id}>
+          <Link
+            href={`/invoices/${invoice.id}`}
+            className="flex items-start justify-between gap-3 px-4 py-3 focus-visible:bg-wash focus-visible:outline-none active:bg-wash"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium tabular-nums">{invoice.invoice_number || "Sin número"}</p>
+              <p className="truncate text-sm text-muted-foreground">{invoice.client_name || "Sin cliente"}</p>
+              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                {invoice.issue_date ? formatDate(invoice.issue_date) : "Sin fecha"}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1.5 text-right text-sm">
+              <div>
+                <TotalCell invoice={invoice} />
+              </div>
+              <InvoiceStatus status={invoice.status} locked={invoice.locked_at !== null} />
+            </div>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** From md up: a table; rows open the invoice (click or Enter). */
+function InvoiceTable({ invoices }: { invoices: Invoice[] }) {
+  const router = useRouter();
+  return (
+    <div className="hidden overflow-hidden rounded-panel border bg-surface md:block">
+      <Table>
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="pl-4">Número</TableHead>
+            <TableHead>Cliente</TableHead>
+            <TableHead>Emisión</TableHead>
+            <TableHead>Estado</TableHead>
+            <TableHead className="pr-4 text-right">Total</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {invoices.map((invoice) => (
+            <TableRow
+              key={invoice.id}
+              className="cursor-pointer"
+              onClick={() => router.push(`/invoices/${invoice.id}`)}
+            >
+              <TableCell className="pl-4 font-medium tabular-nums">
+                <Link
+                  href={`/invoices/${invoice.id}`}
+                  className="rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {invoice.invoice_number || "Sin número"}
+                </Link>
+              </TableCell>
+              <TableCell className="max-w-64 truncate">{invoice.client_name || "—"}</TableCell>
+              <TableCell className="tabular-nums">{invoice.issue_date ? formatDate(invoice.issue_date) : "—"}</TableCell>
+              <TableCell>
+                <InvoiceStatus status={invoice.status} locked={invoice.locked_at !== null} />
+              </TableCell>
+              <TableCell className="pr-4 text-right">
+                <TotalCell invoice={invoice} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
 }
 
 export default function InvoicesPage() {
-const [invoices, setInvoices] = useState<Invoice[]>([]);
-const [loading, setLoading] = useState(true);
-const [error, setError] = useState<string | null>(null);
-const [actionError, setActionError] = useState<string | null>(null);
-const router = useRouter();
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-const requestInvoices = () =>
-    loadJson<InvoiceListResponse>("/api/invoices", "Failed to fetch invoices");
-
-const applyInvoices = (result: LoadResult<InvoiceListResponse | null>) => {
+  const applyInvoices = (result: LoadResult<InvoiceListResponse | null>) => {
     setInvoices(result.data?.invoices ?? []);
     setError(result.error);
     setLoading(false);
-};
+  };
 
-// Reload (retry button, after a delete): reset state, then load
-const fetchInvoices = async () => {
+  // Retry button: reset state, then load
+  const fetchInvoices = async () => {
     setLoading(true);
     setError(null);
     applyInvoices(await requestInvoices());
-};
+  };
 
-useEffect(() => {
+  useEffect(() => {
     // State is applied in the promise callback, not in the effect body
     requestInvoices().then(applyInvoices);
-}, []);
+  }, []);
 
-const handleDelete = async (invoiceId: string) => {
-    setActionError(null);
-    try {
-    const response = await apiFetch(`/api/invoices/${invoiceId}`, {
-        method: "DELETE",
-    });
-
-    if (!response.ok) {
-        // Keep the list visible; show the failure above it
-        setActionError(await apiErrorMessage(response, "Failed to delete invoice"));
-        return;
-    }
-
-    // Refresh the invoice list
-    await fetchInvoices();
-    } catch {
-    setActionError("Could not reach the server. Please try again.");
-    }
-};
-
-const getStatusBadge = (status: string, isLocked: boolean) => {
-    // Don't show status badge when locked - the lock badge is sufficient
-    if (isLocked) {
-    return null;
-    }
-
-    const variants: Record<string, "default" | "secondary" | "destructive"> = {
-    UPLOADED: "secondary",
-    PARSED: "default",
-    NEEDS_REVIEW: "destructive",
-    };
-    return <Badge variant={variants[status] || "default"}>{status}</Badge>;
-};
-
-const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString();
-};
-
-if (loading) {
-    return (
-    <div className="container mx-auto p-8">
-        <p>Loading invoices...</p>
-    </div>
-    );
-}
-
-if (error) {
-    return (
-    <div className="container mx-auto p-8">
-        <ErrorAlert message={error} onRetry={fetchInvoices} />
-    </div>
-    );
-}
-
-return (
-    <div className="container mx-auto p-8">
-    <div className="mb-6">
-        <h1 className="text-3xl font-bold">Invoices</h1>
-        <p className="text-muted-foreground">Manage your uploaded invoices</p>
-    </div>
-
-    {actionError && (
-        <div className="mb-6">
-        <ErrorAlert message={actionError} />
+  return (
+    <Page>
+      <PageHeader
+        title="Facturas"
+        description="Las facturas que subiste. Bloqueá cada una cuando sus datos estén completos: solo las bloqueadas suman."
+        actions={invoices.length > 0 && <UploadInvoiceButton />}
+      />
+      {loading ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Cargando facturas">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-14" />
+          ))}
         </div>
-    )}
-
-    <div className="rounded-md border">
-        <Table>
-        <TableHeader>
-            <TableRow>
-            <TableHead>Status</TableHead>
-            <TableHead>Uploaded At</TableHead>
-            <TableHead>Invoice Number</TableHead>
-            <TableHead>Client</TableHead>
-            <TableHead>Total (ARS)</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-        </TableHeader>
-        <TableBody>
-            {invoices.length === 0 ? (
-            <TableRow>
-                <TableCell colSpan={6} className="text-center text-muted-foreground">
-                No invoices found
-                </TableCell>
-            </TableRow>
-            ) : (
-            invoices.map((invoice) => (
-                <TableRow
-                key={invoice.id}
-                className="cursor-pointer hover:bg-muted/50"
-                onClick={() => router.push(`/invoices/${invoice.id}`)}
-                >
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    {getStatusBadge(invoice.status, invoice.locked_at !== null)}
-                    {invoice.locked_at && (
-                      <Badge variant="outline" className="text-xs">
-                        🔒 Locked
-                      </Badge>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell>{formatDate(invoice.uploaded_at)}</TableCell>
-                <TableCell>{invoice.invoice_number || "—"}</TableCell>
-                <TableCell>{invoice.client_name || "—"}</TableCell>
-                <TableCell>
-                    {invoice.total_ars
-                    ? invoice.total_ars.toLocaleString("es-AR", {
-                        style: "currency",
-                        currency: "ARS",
-                        })
-                    : "—"}
-                </TableCell>
-                <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                    {/* Locked invoices are permanent records: no delete */}
-                    {invoice.locked_at === null && (
-                    <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                        <Button variant="destructive" size="sm">
-                        Delete
-                        </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                        <AlertDialogTitle>Delete Invoice</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            Are you sure you want to delete this invoice? This will
-                            permanently remove the invoice and its PDF file from the
-                            system. This action cannot be undone.
-                        </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction
-                            onClick={() => handleDelete(invoice.id)}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                            Delete
-                        </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                    </AlertDialog>
-                    )}
-                </TableCell>
-                </TableRow>
-            ))
-            )}
-        </TableBody>
-        </Table>
-    </div>
-    </div>
-);
+      ) : error ? (
+        <ErrorAlert message={error} onRetry={fetchInvoices} />
+      ) : invoices.length === 0 ? (
+        <EmptyState />
+      ) : (
+        <>
+          <InvoiceList invoices={invoices} />
+          <InvoiceTable invoices={invoices} />
+        </>
+      )}
+    </Page>
+  );
 }

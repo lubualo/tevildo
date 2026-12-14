@@ -6,7 +6,8 @@ Usage (inside the e2e backend container, before the server starts):
 
 Steps: create the database if missing, drop and recreate its schema, run the
 Alembic chain, and seed one category version from the saved ARCA page
-(tests/fixtures/arca_categorias.html), so no test depends on the network.
+(tests/fixtures/arca_categorias.html) plus one dólar MEP quote
+(E2E_MEP_RATE, fetched now), so no test depends on the network.
 
 Safety: refuses to run unless the target database name ends with "_e2e".
 It must never touch the dev or production database.
@@ -14,6 +15,7 @@ It must never touch the dev or production database.
 import sys
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from alembic import command
@@ -26,6 +28,8 @@ from sqlalchemy.orm import Session
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ARCA_FIXTURE = BACKEND_DIR / "tests" / "fixtures" / "arca_categorias.html"
 E2E_SUFFIX = "_e2e"
+# Seeded MEP quote (ARS per USD); the e2e specs compute US$ figures with it
+E2E_MEP_RATE = Decimal("1500.0000")
 
 
 def main() -> int:
@@ -45,7 +49,7 @@ def main() -> int:
     admin.dispose()
 
     from app.database import engine
-    from app.models import MonotributoCategoryLimit, MonotributoCategoryVersion
+    from app.models import FxReferenceRate, MonotributoCategoryLimit, MonotributoCategoryVersion
     from app.services.arca_scraper import ARCAScraper
 
     with engine.begin() as conn:
@@ -69,6 +73,12 @@ def main() -> int:
         session.add(version)
         for category in scraper.parse_categories():
             session.add(MonotributoCategoryLimit(id=str(uuid.uuid4()), version_id=version.id, created_at=now, **category))
+        # Fetched "now", so the API serves it as fresh (not stale)
+        naive_now = now.replace(tzinfo=None)
+        session.add(FxReferenceRate(
+            id=str(uuid.uuid4()), kind="MEP", source="e2e-fixture", quoted_at=naive_now,
+            buy=E2E_MEP_RATE, sell=E2E_MEP_RATE, fetched_at=naive_now,
+        ))
         session.commit()
 
     print(f"e2e database {url.database!r} ready")

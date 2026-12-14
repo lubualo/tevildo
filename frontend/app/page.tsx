@@ -2,40 +2,48 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { type UsageResponse, usageSchema } from "@/lib/schemas/usage";
-import { type LoadResult, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { type LoadResult, loadJson } from "@/lib/api";
 import { ErrorAlert } from "@/components/error-alert";
+import { CurrencyProvider, CurrencySwitch, UsdDisclaimer } from "@/components/currency";
+import { Page, PageHeader } from "@/components/page";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  CategoryTableRows,
-  ExclusionCard,
-  RecategorizationCard,
+  CategoryLadder,
+  ExclusionPanel,
+  RecategorizationPanel,
 } from "@/components/monotributo-status";
 
 type UsageResult = LoadResult<UsageResponse | null>;
 
+const LOAD_ERROR = "No se pudo cargar el resumen";
+
 async function requestUsage(): Promise<UsageResult> {
-  const result = await loadJson<unknown>("/api/monotributo/usage", "Failed to fetch usage data");
+  const result = await loadJson<unknown>("/api/monotributo/usage", LOAD_ERROR);
   if (result.error !== null || result.data === null) {
-    return { data: null, error: result.error ?? "Failed to fetch usage data" };
+    return { data: null, error: result.error ?? LOAD_ERROR };
   }
   const parsed = usageSchema.safeParse(result.data);
   return parsed.success
     ? { data: parsed.data, error: null }
-    : { data: null, error: "Unexpected response from the server. Please reload." };
+    : { data: null, error: "El servidor respondió algo inesperado. Recargá la página." };
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="grid gap-4 lg:grid-cols-[3fr_2fr]" aria-busy="true" aria-label="Cargando el resumen">
+      <Skeleton className="h-80" />
+      <Skeleton className="h-80" />
+      <Skeleton className="h-64" />
+      <Skeleton className="h-64" />
+    </div>
+  );
 }
 
 export default function DashboardPage() {
   const [data, setData] = useState<UsageResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const applyUsage = (result: UsageResult) => {
     setData(result.data);
@@ -43,7 +51,7 @@ export default function DashboardPage() {
     setLoading(false);
   };
 
-  // Reload (retry button, after actions): reset state, then load
+  // Retry button: reset state, then load
   const fetchUsage = async () => {
     setLoading(true);
     setError(null);
@@ -55,125 +63,81 @@ export default function DashboardPage() {
     requestUsage().then(applyUsage);
   }, []);
 
-  const handleCategoryClick = async (category: string) => {
-    setActionError(null);
-    try {
-      const response = await apiFetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ current_category: category }),
-      });
-      if (!response.ok) {
-        setActionError(await apiErrorMessage(response, "Failed to update category"));
-        return;
-      }
-      await fetchUsage(); // Refresh to show new selection
-    } catch {
-      setActionError("Could not reach the server. Please try again.");
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="container mx-auto p-8">
-        <p>Loading dashboard...</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="container mx-auto p-8">
-        <ErrorAlert message={error} onRetry={fetchUsage} />
-        <p className="text-sm text-muted-foreground mt-2">
-          Make sure you&apos;ve updated categories from ARCA on the{" "}
-          <Link href="/monotributo" className="text-primary hover:underline">
-            categories page
-          </Link>
-        </p>
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="container mx-auto p-8">
-        <p className="text-muted-foreground">No data available</p>
-      </div>
-    );
-  }
-
-  const activityStartMissing = data.activity_start_date === null;
-
   return (
-    <div className="container mx-auto p-8">
-      {actionError && (
-        <div className="mb-6">
-          <ErrorAlert message={actionError} />
-        </div>
-      )}
-
-      {/* Welcome Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold">
-          {data.company_name || "Welcome to Tevildo"}
-        </h1>
-        <p className="text-muted-foreground">
-          Monotributo income tracking dashboard · {data.current_category ? `Categoría ${data.current_category}` : "Category not set"}
-        </p>
-      </div>
-
-      {/* The windows ARCA uses (Annex Ley 24.977 arts. 9 and 20 a) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
-        <ExclusionCard data={data} />
-        <RecategorizationCard
-          totals={data.windows.current_recategorization}
-          recat={data.recategorizations.current}
-          activityStartMissing={activityStartMissing}
-          testId="current-recategorization-card"
+    <CurrencyProvider>
+      <Page>
+        <PageHeader
+          title={data?.company_name || "Resumen"}
+          description={
+            data && (
+              <>
+                {data.current_category ? `Categoría ${data.current_category}` : "Sin categoría elegida"}
+                {", "}
+                {data.income_type === "services" ? "locaciones y servicios" : "venta de bienes"}.{" "}
+                <Link href="/settings" className="text-celeste underline-offset-4 hover:underline">
+                  Cambiar
+                </Link>
+              </>
+            )
+          }
+          actions={<CurrencySwitch />}
         />
-        <RecategorizationCard
-          totals={data.windows.last_recategorization}
-          recat={data.recategorizations.last}
-          activityStartMissing={false}
-          testId="last-recategorization-card"
-        />
-      </div>
 
-      {/* Category table (today's) */}
-      <div>
-        <h2 className="text-2xl font-semibold mb-1">Categorías</h2>
-        <p className="text-sm text-muted-foreground mb-4">
-          Tabla {data.table.name}, vigente desde el {data.table.valid_from.split("-").reverse().join("/")}.
-          &ldquo;Alcanza&rdquo; compara el total de la recategorización en curso
-          {data.recategorizations.current.annualized ? " (anualizado)" : ""}.
-        </p>
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[100px]">Categoría</TableHead>
-                <TableHead className="text-right">Límite anual</TableHead>
-                <TableHead className="text-center">Recategorización en curso</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <CategoryTableRows data={data} onSelect={handleCategoryClick} />
-            </TableBody>
-          </Table>
-        </div>
-
-        <div className="mt-4 text-sm text-muted-foreground">
-          <p>
-            <strong>Income type:</strong> {data.income_type === "services" ? "Services (Locaciones)" : "Goods (Venta de bienes)"}
-          </p>
-          <p className="mt-1">
-            Click (or press Enter on) a category row to set it as your current category. Totals count locked
-            invoices only; unlocked invoices are shown as pending.
-          </p>
-        </div>
-      </div>
-    </div>
+        {loading ? (
+          <DashboardSkeleton />
+        ) : error ? (
+          <div className="space-y-2">
+            <ErrorAlert message={error} onRetry={fetchUsage} />
+            <p className="text-sm text-muted-foreground">
+              Si es la primera vez, cargá la tabla de categorías desde ARCA en{" "}
+              <Link href="/monotributo" className="text-celeste underline-offset-4 hover:underline">
+                Categorías
+              </Link>
+              .
+            </p>
+          </div>
+        ) : data ? (
+          <>
+            {/*
+              Phones: one column in priority order (exclusión, recategorización
+              en curso, escalera, última). From lg up: two independent columns,
+              so a tall panel never leaves a gap beside a short one.
+            */}
+            <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[3fr_2fr] lg:items-start">
+              <div className="contents lg:flex lg:flex-col lg:gap-4">
+                <div className="order-1 lg:order-none">
+                  <ExclusionPanel data={data} />
+                </div>
+                <div className="order-3 lg:order-none">
+                  <CategoryLadder data={data} />
+                </div>
+              </div>
+              <div className="contents lg:flex lg:flex-col lg:gap-4">
+                <div className="order-2 lg:order-none">
+                  <RecategorizationPanel
+                    totals={data.windows.current_recategorization}
+                    recat={data.recategorizations.current}
+                    activityStartMissing={data.activity_start_date === null}
+                    testId="current-recategorization-card"
+                  />
+                </div>
+                <div className="order-4 lg:order-none">
+                  <RecategorizationPanel
+                    totals={data.windows.last_recategorization}
+                    recat={data.recategorizations.last}
+                    activityStartMissing={false}
+                    testId="last-recategorization-card"
+                  />
+                </div>
+              </div>
+            </div>
+            <p className="mt-6 text-sm text-muted-foreground">
+              Los totales cuentan solo facturas bloqueadas; las que no están bloqueadas aparecen como pendientes.
+            </p>
+            <UsdDisclaimer className="mt-1" />
+          </>
+        ) : null}
+      </Page>
+    </CurrencyProvider>
   );
 }

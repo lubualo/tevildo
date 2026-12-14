@@ -21,7 +21,11 @@ erDiagram
 
   INVOICE ||--o{ INVOICE_TAG : ""
   TAG ||--o{ INVOICE_TAG : ""
+
+  FX_REFERENCE_RATE
 ```
+
+`fx_reference_rate` stands alone: no invoice references it.
 
 ---
 
@@ -181,6 +185,21 @@ The single user's preferences (one row).
 
 ---
 
+### 2.9 `fx_reference_rate`
+Dólar MEP quotes behind the US$ figures shown next to ARS amounts (display only; see DATA_MODEL.md §11). Append-only: a new quote is a new row, nothing is updated or deleted.
+
+**Key fields**
+- `id`
+- `kind` – `MEP`
+- `source` – `dolarapi` or `argentinadatos` (`e2e-fixture` in the e2e database)
+- `quoted_at` – when the provider quoted it (naive UTC; daily quotes are dated at 00:00 in Argentina)
+- `buy`, `sell` – ARS per USD, `NUMERIC(14,4)`; US$ figures use `sell`
+- `fetched_at` – when Tevildo fetched it (naive UTC)
+
+Unique on (`source`, `kind`, `quoted_at`): the same quote is stored once.
+
+---
+
 ## 3. Indexes & Constraints (high-level)
 
 - Index on `invoice.issue_date` for time-based reports
@@ -188,6 +207,7 @@ The single user's preferences (one row).
 - Unique constraint on invoice identity fields when present
 - Foreign keys enforced by Postgres (no database-level cascades; deleting an invoice removes its parse attempts through a SQLAlchemy relationship cascade)
 - `CHECK` constraints on enumerated settings (`valid_category`, `valid_income_type`)
+- Unique `uq_fx_reference_quote` on `fx_reference_rate` (`source`, `kind`, `quoted_at`)
 
 ---
 

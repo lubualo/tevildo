@@ -8,6 +8,7 @@ from app.models.invoice import Invoice, InvoiceParseAttempt
 from app.models.monotributo import MonotributoCategoryVersion, MonotributoCategoryLimit
 from app.models.settings import UserSettings
 from app.models.tag import Tag, invoice_tag
+from app.models.fx_reference_rate import FxReferenceRate
 
 __all__ = [
     "StoredFile",
@@ -18,4 +19,5 @@ __all__ = [
     "UserSettings",
     "Tag",
     "invoice_tag",
+    "FxReferenceRate",
 ]

@@ -3,12 +3,15 @@ import { expect, type Page } from "@playwright/test";
 export const E2E_USERNAME = process.env.E2E_USERNAME ?? "e2e";
 export const E2E_PASSWORD = process.env.E2E_PASSWORD ?? "";
 
+/** The MEP quote scripts/e2e_prepare.py seeds (ARS per USD). */
+export const E2E_MEP_RATE = 1500;
+
 /** Log in through the real login page and wait until we leave it. */
 export async function login(page: Page, nextPath = "/") {
   await page.goto(nextPath === "/" ? "/login" : `/login?next=${encodeURIComponent(nextPath)}`);
-  await page.getByLabel("Username").fill(E2E_USERNAME);
-  await page.getByLabel("Password").fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Usuario").fill(E2E_USERNAME);
+  await page.getByLabel("Contraseña").fill(E2E_PASSWORD);
+  await page.getByRole("button", { name: "Ingresar" }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }
 
@@ -35,10 +38,32 @@ export function minimalPdf(text = "Tevildo e2e invoice"): Buffer {
   return Buffer.from(out, "latin1");
 }
 
+/** Open "Subir factura" on the invoices page (a dialog on desktop, a drawer on phones). */
+export async function openUpload(page: Page) {
+  await page.goto("/invoices");
+  await page.getByRole("button", { name: "Subir factura" }).first().click();
+  const panel = page.getByRole("dialog");
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Upload a PDF through the UI and return the new invoice's id (the app opens it). */
+export async function uploadInvoice(page: Page, file: { name: string; buffer: Buffer }): Promise<string> {
+  const panel = await openUpload(page);
+  await panel.locator('input[type="file"]').setInputFiles({ ...file, mimeType: "application/pdf" });
+  await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]{36}$/);
+  return page.url().split("/").at(-1) as string;
+}
+
 /**
  * The app's error message. Next.js also renders an empty role="alert" route
  * announcer on every page, so a bare getByRole("alert") is ambiguous.
  */
 export function appAlert(page: Page) {
   return page.locator('[role="alert"]:not(#__next-route-announcer__)');
+}
+
+/** True when the page scrolls sideways (something is wider than the screen). */
+export async function overflowsHorizontally(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
 }
