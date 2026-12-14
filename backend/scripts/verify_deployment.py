@@ -372,7 +372,12 @@ def main(argv: list[str] | None = None) -> int:
     for window in exp.status.windows.all():
         print(f"        {window.label}: ARS {exp.status.totals[window.key].locked_total:,.2f}")
     print(f"Target: {args.url}")
-    password = getpass.getpass(f"Password for {args.username} on the deployment (input hidden): ")
+    try:
+        password = getpass.getpass(f"Password for {args.username} on the deployment (input hidden): ")
+    except EOFError:
+        # No terminal to read from, e.g. Claude Code's "!" prefix or a pipe
+        print("\nFAILED: the password prompt needs an interactive terminal; run this in your own shell.", file=sys.stderr)
+        return 1
 
     with make_client(args.url) as client:
         try:

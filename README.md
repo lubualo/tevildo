@@ -173,7 +173,7 @@ Key commands:
 
 ### Project Status
 
-Phases 0–6 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, a cloud-ready backend, and the deployment: Tevildo runs at https://tevildo.vercel.app on free tiers (Vercel with Next.js and FastAPI on one domain in region `gru1`, Neon Postgres, private Vercel Blob), with migrations in the deploy build and the data moved by a verified one-time copy. See [DEPLOY.md](DEPLOY.md). Phase 6.5 shows the Monotributo windows as ARCA computes them (recategorización and exclusión; the window edges await the accountant's confirmation). Next up: ARCA connectivity (Phase 7).
+Phases 0–6 are complete: invoice ingestion, parsing and review, Monotributo tracking, reports, a cloud-ready backend, and the deployment: Tevildo runs at https://tevildo.vercel.app on free tiers (Vercel with Next.js and FastAPI on one domain in region `gru1`, Neon Postgres, private Vercel Blob), with migrations in the deploy build and the data moved by a verified one-time copy. See [DEPLOY.md](DEPLOY.md). Phase 6.5 is complete too: the Monotributo windows as ARCA computes them (recategorización and exclusión), taking the reading that counts the most income where the rules are ambiguous (`DATA_MODEL.md` §7). Next up: ARCA connectivity (Phase 7).
 
 See [ROADMAP.md](ROADMAP.md) for detailed progress.
 

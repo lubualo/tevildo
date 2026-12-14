@@ -281,6 +281,8 @@ It is intentionally conservative, local-first, and optimized for correctness ove
 
 **Goal:** The totals Tevildo shows match the two windows ARCA actually uses, so the category and exclusion figures can be trusted before issuance (Phase 8) relies on them.
 
+**Status:** ✅ Complete (2026-12-14). Deployed with #5; `make verify-prod` passes against production (16/16 checks, same windows and totals as the local data).
+
 **Context:** The Monotributo law (Annex to Ley 24.977) uses two different windows, and one rolling total (`services/usage.py`, 366 days in floats) used to stand in for both:
 - **Recategorización** (art. 9): every semester, gross income of the 12 closed calendar months ending June 30 (due by August 5) or December 31 (due by February 5) sets the category.
 - **Exclusión** (art. 20 a): rolling; at each new income, the last 12 months including that income must stay under the category K limit.
@@ -310,7 +312,7 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-1
 ### Definition of done
 - [x] For the local data, the recategorization total for Jan–Dec 2026 and the rolling total match a hand calculation (ARS 41,147,180.87 both on 2026-12-13; annualized Jan–Dec 44,887,833.68 → projected F)
 - [x] Exports (Excel, ZIP, `verify-prod`) use the same windows as the dashboard
-- [ ] After the merge deploys: set "Inicio de actividad" in production Settings (the column only exists once the deploy migrates), then `make verify-prod` passes
+- [x] After the merge deploys: set "Inicio de actividad" in production Settings (the column only exists once the deploy migrates), then `make verify-prod` passes (2026-12-14)
 - [x] Window rules decided (`DATA_MODEL.md` §7, 2026-12-14); issue date vs devengado still open
 
 ---
