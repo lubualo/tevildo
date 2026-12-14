@@ -85,6 +85,14 @@ def test_main_requires_https():
     assert vd.main(["--url", "http://tevildo.test"]) == 1
 
 
+def test_main_without_a_terminal_fails_cleanly(monkeypatch, capsys):
+    def no_terminal(prompt):
+        raise EOFError
+    monkeypatch.setattr(vd.getpass, "getpass", no_terminal)
+    assert vd.main(["--url", "https://tevildo.test"]) == 1
+    assert "needs an interactive terminal" in capsys.readouterr().err
+
+
 # --- Through the API --------------------------------------------------------
 
 def _seed(client) -> list[str]:
