@@ -153,6 +153,8 @@ services:
       - COOKIE_SECURE=False
       # No calls to the dollar-rate providers: e2e_prepare seeds one MEP quote
       - FX_FETCH_ENABLED=False
+      # No calls to ARCA
+      - ARCA_ENABLED=False
     command:
       - sh
       - -c

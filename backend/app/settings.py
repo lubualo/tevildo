@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     # never reach the internet; the last stored quote is used instead.
     fx_fetch_enabled: bool = True
 
+    # Allow calls to ARCA's web services (services/arca). Tests and the e2e
+    # stack turn it off so they never reach ARCA.
+    arca_enabled: bool = True
+
     # Model configuration
     model_config = SettingsConfigDict(
         env_file=".env",

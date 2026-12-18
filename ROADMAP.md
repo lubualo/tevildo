@@ -355,12 +355,19 @@ Decided 2026-12-14: US$ uses the **dólar MEP**; quotes are fetched and stored a
 
 **Goal:** Prove ARCA web services work from the production host before building features on top.
 
+Decided 2026-12-18: two steps. Step 1 checks that the server can reach ARCA (no certificate); step 2 logs in and reads the last numbers. Homologación credentials live only in local and Preview (a separate certificate each), none in Production until Phase 9. The access ticket is stored unencrypted for now; revisit in Phase 9, when a ticket could issue real invoices.
+
+### Step 1: reach ARCA
+- [x] ARCA-only TLS context (`services/arca/transport.py`): only the production invoice host fails with "dh key too small", and leaving out DHE ciphers fixes it without lowering the security level
+- [x] `arca_request_log` table (additive migration): every request/response persisted, failures included, secrets redacted, never overwritten
+- [x] Health checks of WSAA, WSFEv1 and WSFEXv1 in both environments: `POST /api/arca/check` and "Conexión con ARCA" in Ajustes
+- [x] All six answer from local (2026-12-18)
+- [ ] **Run it from the deployed Vercel function** to rule out foreign-IP blocking (fallback: small relay in AR). Step 2 waits for this
+
+### Step 2: log in and read the last numbers
 - [ ] Homologación certificate via WSASS; key stored as base64 env secret (never in repo, DB or Blob)
 - [ ] WSAA client (TRA signed with `cryptography`, SOAP via `zeep`); access ticket (12h) cached in DB
-- [ ] ARCA-only TLS context with lowered OpenSSL security level ("dh key too small")
-- [ ] Dummy + last-authorized-number calls for WSFEXv1 (E) and WSFEv1 (C)
-- [ ] **Run from the deployed Vercel function** to rule out foreign-IP blocking (fallback: small relay in AR)
-- [ ] `arca_request_log` table: every request/response persisted, never overwritten
+- [ ] Last-authorized-number calls for WSFEXv1 (E) and WSFEv1 (C)
 
 ### Definition of done
 - [ ] WSAA login + last-number queries succeed from local and from Vercel

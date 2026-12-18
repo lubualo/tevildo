@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { type UserSettings } from "@/lib/schemas/settings";
 import { NETWORK_ERROR, apiErrorMessage, apiFetch, downloadFile, logout } from "@/lib/api";
+import { ArcaConnection } from "@/components/arca-connection";
 import { ErrorAlert } from "@/components/error-alert";
 import { Page, PageHeader, Panel } from "@/components/page";
 
@@ -257,6 +258,8 @@ export default function SettingsPage() {
           ))}
         </ul>
       </Panel>
+
+      <ArcaConnection className="mt-4" />
 
       <Panel className="mt-4 flex items-center justify-between gap-4 md:hidden">
         <p className="text-sm text-muted-foreground">Cerrá la sesión en este dispositivo.</p>

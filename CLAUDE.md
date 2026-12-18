@@ -85,6 +85,7 @@ Set in `backend/.env` (gitignored, see `backend/.env.example`) or in Vercel proj
 | `SESSION_TTL_HOURS` | Session lifetime, default 12 |
 | `COOKIE_SECURE` | Default `true`; only the e2e stack turns it off |
 | `FX_FETCH_ENABLED` | Default `true`: fetch the dólar MEP for the ARS/US$ switch. Tests and the e2e stack turn it off (no network) |
+| `ARCA_ENABLED` | Default `true`: allow calls to ARCA's web services. Tests and the e2e stack turn it off (no network) |
 | `DEBUG` | Dev only: reload, API docs, tracebacks. Must be off in production |
 
 The backend refuses to start if the login variables are missing or invalid.
@@ -137,6 +138,7 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - `services/monotributo_status.py` - Windows judged against the category tables (exclusion vs K, projected category, annualization, headroom); used by the usage endpoint, exports, `copy_data` and `verify_deployment`
 - `services/excel_report.py`, `services/zip_export.py` - Accountant exports
 - `services/fx_reference.py` - Dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos fallback), stored append-only in `fx_reference_rate`. **Display only**: never feeds invoices, windows or exports (DATA_MODEL.md §11)
+- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate)
 - `app/auth.py` - Credential check (argon2), signed session cookie (itsdangerous)
 
 ### Monotributo Logic
@@ -183,7 +185,7 @@ tevildo/
 │   └── e2e/                  # Playwright specs (make e2e)
 ├── backend/
 │   ├── app/
-│   │   ├── api/              # FastAPI routers (auth, fx, invoices, monotributo, reports, settings)
+│   │   ├── api/              # FastAPI routers (arca, auth, fx, invoices, monotributo, reports, settings)
 │   │   ├── models/           # SQLAlchemy ORM models
 │   │   ├── services/         # Parsing, storage, ARCA, exports
 │   │   ├── auth.py           # Session + credential logic
@@ -229,7 +231,7 @@ tevildo/
 - Paid infrastructure (everything must fit free tiers)
 - Fully automated/unattended invoice issuance (every invoice is confirmed by the user)
 
-ARCA integration (Phases 7-8) is planned; see `ROADMAP.md`.
+ARCA integration (Phases 7-8) is in progress; see `ROADMAP.md`.
 
 ## Working Agreement (applies to every task)
 
