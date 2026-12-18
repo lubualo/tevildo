@@ -77,6 +77,11 @@ export function formatNumber(value: number): string {
   return numberFormatter.format(value);
 }
 
+/** An invoice number as ARCA prints it: (2, 12) → "00002-00000012". */
+export function formatInvoiceNumber(pointOfSale: number, number: number): string {
+  return `${String(pointOfSale).padStart(5, "0")}-${String(number).padStart(8, "0")}`;
+}
+
 /** ISO date (YYYY-MM-DD) → "14/12/2026", without timezone conversions. */
 export function formatDate(iso: string): string {
   const [year, month, day] = iso.slice(0, 10).split("-");

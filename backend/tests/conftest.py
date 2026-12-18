@@ -37,6 +37,9 @@ os.environ["COOKIE_SECURE"] = "True"
 os.environ["FX_FETCH_ENABLED"] = "False"
 # Never reach ARCA from tests (its transport is stubbed)
 os.environ["ARCA_ENABLED"] = "False"
+# Never use the real certificate of backend/.env; tests make their own
+for name in ("ARCA_CUIT", "ARCA_CERT_B64", "ARCA_KEY_B64"):
+    os.environ[name] = ""
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

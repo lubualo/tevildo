@@ -29,9 +29,9 @@ def redact(body: str | None) -> str | None:
     return _SECRET_CONTENT.sub(rf"\g<1>{REDACTED}\g<3>", body)
 
 
-def record_calls(db: Session, calls: list[ArcaCall]) -> None:
-    """Append one row per call and commit, so the trail survives whatever happens next."""
-    db.add_all(
+def add_call(db: Session, call: ArcaCall) -> None:
+    """Add the call's row without committing, for callers whose transaction must go on."""
+    db.add(
         ArcaRequestLog(
             id=str(uuid.uuid4()),
             environment=call.request.environment.value,
@@ -45,6 +45,11 @@ def record_calls(db: Session, calls: list[ArcaCall]) -> None:
             request_body=redact(call.request.body),
             response_body=redact(call.response_body),
         )
-        for call in calls
     )
+
+
+def record_calls(db: Session, calls: list[ArcaCall]) -> None:
+    """Append one row per call and commit, so the trail survives whatever happens next."""
+    for call in calls:
+        add_call(db, call)
     db.commit()

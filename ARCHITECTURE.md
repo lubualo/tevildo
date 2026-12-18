@@ -75,7 +75,7 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `reports` – Excel summary, accountant ZIP, full backup
 - `settings` – user settings (company name, current category, income type, activity start date)
 - `fx` – the dólar MEP reference quote for the ARS/US$ switch (`/usd`)
-- `arca` – whether this server can reach ARCA's web services (`/check`)
+- `arca` – whether this server can reach ARCA's web services (`/check`), whether it has a certificate (`/credentials`), and the last authorized invoice numbers (`/last-numbers`)
 
 ### Services (`app/services/`)
 - `pdf_parser.py` – best-effort extraction from invoice PDFs; manual review is the fallback
@@ -86,14 +86,25 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
 - `fx_reference.py` – the dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos as fallback), stored append-only in `fx_reference_rate`
-- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate)
+- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate), `credentials.py` (the certificate and key, checked together), `soap.py` (zeep writes and reads the messages, `transport.py` sends them), `wsaa.py` (login), `tickets.py` (the current access tickets), `wsfe.py` and `wsfex.py` (Factura C and E), `last_numbers.py`
 
 Exchange rates of invoices are entered and snapshotted per invoice. The MEP quote is a separate, display-only reference: US$ figures are ARS ÷ the latest stored quote and never feed invoices, windows or exports (DATA_MODEL.md §11).
 
 ### Outbound HTTP
-Three kinds of calls leave the backend, all on explicit user paths and never at startup: the ARCA category page (the "Actualizar desde ARCA" button), ARCA's web services ("Probar conexión" in Ajustes; `ARCA_ENABLED=false` turns them off, as tests and the e2e stack do) and the dollar quote (at most once an hour, when a page with the ARS/US$ switch asks for it; `FX_FETCH_ENABLED=false` turns it off, as tests and the e2e stack do). A failed quote fetch falls back to the last stored quote.
+Three kinds of calls leave the backend, all on explicit user paths and never at startup: the ARCA category page (the "Actualizar desde ARCA" button), ARCA's web services ("Probar conexión" and "Consultar" in Ajustes; `ARCA_ENABLED=false` turns them off, as tests and the e2e stack do) and the dollar quote (at most once an hour, when a page with the ARS/US$ switch asks for it; `FX_FETCH_ENABLED=false` turns it off, as tests and the e2e stack do). A failed quote fetch falls back to the last stored quote.
 
 ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL refuses ("dh key too small"). Calls to ARCA use their own TLS context without DHE ciphers, which avoids that key and keeps the default security level and every certificate check. No other call uses that context.
+
+### Logging in to ARCA
+1. Tevildo signs a short request with its private key and sends it to WSAA, with the certificate. WSAA answers with an access ticket (token + signature), valid about 12 hours for one service.
+2. The ticket is kept in `arca_access_ticket` and sent with every question to the invoice services.
+
+- **One login at a time.** WSAA refuses a second login soon after the first (`coe.alreadyAuthenticated`), so a Postgres transaction lock makes functions wait for each other. The ticket and the log of its call are committed together, because a commit in between would release the lock. It is a transaction lock because Neon's pooler doesn't keep session locks.
+- **No automatic retries.** A failed login or question is logged and shown; the user decides. The login waits up to 45 s (WSAA has taken 10), since giving up can lose a ticket ARCA already made.
+- **A ticket belongs to a certificate.** Changing the certificate asks for a new one; a ticket its service refuses is dropped.
+- **Separate certificates** for local and preview, so one's login doesn't block the other's. Production has none until Phase 9.
+- Tickets are stored unencrypted: in homologación they can't issue anything real. Revisit in Phase 9. `copy_data` leaves them out, and the backup doesn't include them.
+- The service descriptions (WSDL) are in the repository, so a call doesn't depend on downloading them. They come from homologación; addresses always come from `transport.py`.
 
 ---
 
@@ -103,7 +114,7 @@ ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL
 - PostgreSQL (psycopg 3), the same major version locally and on Neon
 - Chosen for: a free managed tier, serverless-friendly connections, and parity between dev and prod
 - The schema conventions (UUID strings, ISO date strings, exact `NUMERIC` money) come from the original SQLite design and are kept as is; see `DATA_MODEL.md`
-- Data moves between databases with `scripts/copy_data.py` (legacy SQLite → local Postgres, local → Neon + Blob): values are copied verbatim and every row, the all-time and per-window locked totals and every PDF hash are verified before the copy commits
+- Data moves between databases with `scripts/copy_data.py` (legacy SQLite → local Postgres, local → Neon + Blob): values are copied verbatim and every row (except ARCA access tickets, which aren't copied), the all-time and per-window locked totals and every PDF hash are verified before the copy commits
 
 ### File storage
 - Invoice PDFs are stored outside the database, behind `get_storage()`
@@ -166,7 +177,7 @@ ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL
 
 ## 🚀 Future Extensions (Non-Blocking)
 
-- ARCA web-service connectivity and invoice issuance (Phases 7–8)
+- Invoice issuance through ARCA's web services (Phase 8)
 - TOTP second factor and login rate limiting (Phase 9)
 - Advanced projections and simulations
 
