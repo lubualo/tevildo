@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, make_engine
 from app.models import (
+    ArcaRequestLog,
     FxReferenceRate,
     Invoice,
     InvoiceParseAttempt,
@@ -128,6 +129,9 @@ def seeded(dbs, src_storage):
         s.add(FxReferenceRate(id=str(uuid.uuid4()), kind="MEP", source="dolarapi",
                               quoted_at=datetime(2026, 11, 30, 14, 1), buy=Decimal("1664.4000"),
                               sell=Decimal("1664.4000"), fetched_at=datetime(2026, 11, 30, 14, 5)))
+        s.add(ArcaRequestLog(id=str(uuid.uuid4()), environment="homologacion", service="wsfe", operation="FEDummy",
+                             url="https://arca.test/wsfev1", requested_at=datetime(2026, 11, 30, 15, 0), duration_ms=120,
+                             outcome="timeout"))
         s.commit()
     return dbs
 

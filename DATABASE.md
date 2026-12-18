@@ -23,9 +23,11 @@ erDiagram
   TAG ||--o{ INVOICE_TAG : ""
 
   FX_REFERENCE_RATE
+
+  ARCA_REQUEST_LOG
 ```
 
-`fx_reference_rate` stands alone: no invoice references it.
+`fx_reference_rate` and `arca_request_log` stand alone: no invoice references them.
 
 ---
 
@@ -200,6 +202,22 @@ Unique on (`source`, `kind`, `quoted_at`): the same quote is stored once.
 
 ---
 
+### 2.10 `arca_request_log`
+Every call made to ARCA's web services, with its answer or its failure. Append-only: one row per call, nothing is updated or deleted.
+
+**Key fields**
+- `id`
+- `environment` – `homologacion` or `produccion`
+- `service` – `wsaa`, `wsfe` or `wsfex`
+- `operation` – e.g. `FEDummy`
+- `url`
+- `requested_at` (naive UTC), `duration_ms`
+- `outcome` – `answered`, `http_error`, `timeout`, `tls_error` or `connection_error`
+- `http_status` – NULL when there was no answer
+- `request_body`, `response_body` – stored after redaction: no access tokens, signatures or signed login requests
+
+---
+
 ## 3. Indexes & Constraints (high-level)
 
 - Index on `invoice.issue_date` for time-based reports
@@ -207,6 +225,7 @@ Unique on (`source`, `kind`, `quoted_at`): the same quote is stored once.
 - Unique constraint on invoice identity fields when present
 - Foreign keys enforced by Postgres (no database-level cascades; deleting an invoice removes its parse attempts through a SQLAlchemy relationship cascade)
 - `CHECK` constraints on enumerated settings (`valid_category`, `valid_income_type`)
+- Index on `arca_request_log.requested_at`
 - Unique `uq_fx_reference_quote` on `fx_reference_rate` (`source`, `kind`, `quoted_at`)
 
 ---

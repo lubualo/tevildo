@@ -75,6 +75,7 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `reports` – Excel summary, accountant ZIP, full backup
 - `settings` – user settings (company name, current category, income type, activity start date)
 - `fx` – the dólar MEP reference quote for the ARS/US$ switch (`/usd`)
+- `arca` – whether this server can reach ARCA's web services (`/check`)
 
 ### Services (`app/services/`)
 - `pdf_parser.py` – best-effort extraction from invoice PDFs; manual review is the fallback
@@ -85,11 +86,14 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
 - `fx_reference.py` – the dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos as fallback), stored append-only in `fx_reference_rate`
+- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate)
 
 Exchange rates of invoices are entered and snapshotted per invoice. The MEP quote is a separate, display-only reference: US$ figures are ARS ÷ the latest stored quote and never feed invoices, windows or exports (DATA_MODEL.md §11).
 
 ### Outbound HTTP
-Only two kinds of calls leave the backend, both on explicit user paths and never at startup: the ARCA category page (the "Actualizar desde ARCA" button) and the dollar quote (at most once an hour, when a page with the ARS/US$ switch asks for it; `FX_FETCH_ENABLED=false` turns it off, as tests and the e2e stack do). A failed quote fetch falls back to the last stored quote.
+Three kinds of calls leave the backend, all on explicit user paths and never at startup: the ARCA category page (the "Actualizar desde ARCA" button), ARCA's web services ("Probar conexión" in Ajustes; `ARCA_ENABLED=false` turns them off, as tests and the e2e stack do) and the dollar quote (at most once an hour, when a page with the ARS/US$ switch asks for it; `FX_FETCH_ENABLED=false` turns it off, as tests and the e2e stack do). A failed quote fetch falls back to the last stored quote.
+
+ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL refuses ("dh key too small"). Calls to ARCA use their own TLS context without DHE ciphers, which avoids that key and keeps the default security level and every certificate check. No other call uses that context.
 
 ---
 

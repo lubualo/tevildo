@@ -35,6 +35,8 @@ os.environ["SESSION_SECRET"] = "test-secret-" + "x" * 40
 os.environ["COOKIE_SECURE"] = "True"
 # Never reach the dollar-rate providers from tests (they are stubbed)
 os.environ["FX_FETCH_ENABLED"] = "False"
+# Never reach ARCA from tests (its transport is stubbed)
+os.environ["ARCA_ENABLED"] = "False"
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

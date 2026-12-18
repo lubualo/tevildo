@@ -238,6 +238,10 @@ Rehearse on preview first (reset it, copy, check in the browser, reset it again)
 - **Signed out:** `GET /api/invoices` returns 401; opening `/` redirects to `/login`. Previews also require your Vercel login first, so check them in the browser (`vercel curl`, which bypasses that login, printed nothing on Windows with CLI 54.14.2).
 - **Signed in:** dashboard loads; PDFs open; exports download.
 
+### Connection with ARCA
+
+Ajustes → "Conexión con ARCA" → "Probar conexión" asks ARCA's services, test and real, whether they answer this deployment. It needs no certificate, issues nothing, and logs every call in `arca_request_log`. If a service answers locally but times out or refuses the connection from Vercel, ARCA may be blocking Vercel's addresses.
+
 ### Against the local data: `make verify-prod`
 
 After the data copy, compare the deployment with the local database over HTTPS:

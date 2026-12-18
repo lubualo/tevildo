@@ -9,6 +9,7 @@ from app.models.monotributo import MonotributoCategoryVersion, MonotributoCatego
 from app.models.settings import UserSettings
 from app.models.tag import Tag, invoice_tag
 from app.models.fx_reference_rate import FxReferenceRate
+from app.models.arca_request_log import ArcaRequestLog
 
 __all__ = [
     "StoredFile",
@@ -20,4 +21,5 @@ __all__ = [
     "Tag",
     "invoice_tag",
     "FxReferenceRate",
+    "ArcaRequestLog",
 ]
