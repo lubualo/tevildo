@@ -36,6 +36,9 @@ dependencies = [
     # Auth
     "argon2-cffi==25.1.0",
     "itsdangerous==2.2.0",
+    # ARCA web services: SOAP messages, and signing the login request
+    "zeep==5.0.0",
+    "cryptography==51.0.1",
 ]
 
 [dependency-groups]

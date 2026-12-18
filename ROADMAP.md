@@ -362,12 +362,13 @@ Decided 2026-12-18: two steps. Step 1 checks that the server can reach ARCA (no 
 - [x] `arca_request_log` table (additive migration): every request/response persisted, failures included, secrets redacted, never overwritten
 - [x] Health checks of WSAA, WSFEv1 and WSFEXv1 in both environments: `POST /api/arca/check` and "Conexión con ARCA" in Ajustes
 - [x] All six answer from local (2026-12-18)
-- [ ] **Run it from the deployed Vercel function** to rule out foreign-IP blocking (fallback: small relay in AR). Step 2 waits for this
+- [x] **Run it from the deployed Vercel function**: all six answer from the preview and from production (2026-12-18), so ARCA doesn't block Vercel and no relay is needed
 
 ### Step 2: log in and read the last numbers
-- [ ] Homologación certificate via WSASS; key stored as base64 env secret (never in repo, DB or Blob)
-- [ ] WSAA client (TRA signed with `cryptography`, SOAP via `zeep`); access ticket (12h) cached in DB
-- [ ] Last-authorized-number calls for WSFEXv1 (E) and WSFEv1 (C)
+- [x] Tool to create the key and request, and to check the certificate (`make arca-cert`, `make arca-cert-finish`); `ARCA_CUIT`, `ARCA_CERT_B64`, `ARCA_KEY_B64` as env secrets (never in repo, DB or Blob)
+- [ ] Homologación certificates created in WSASS (`tevildo-local`, `tevildo-preview`), each authorized for `wsfe` and `wsfex`
+- [x] WSAA client (TRA signed with `cryptography`, SOAP via `zeep`); access ticket (12h) kept in `arca_access_ticket`, requested by one function at a time
+- [x] Last-authorized-number calls for WSFEXv1 (E) and WSFEv1 (C), shown in Ajustes
 
 ### Definition of done
 - [ ] WSAA login + last-number queries succeed from local and from Vercel

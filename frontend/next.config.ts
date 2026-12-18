@@ -6,7 +6,12 @@ import type { NextConfig } from "next";
 const backendUrl =
   process.env.BACKEND_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : undefined);
 
+// Reading the last numbers from ARCA can take two logins (50 s each) and two
+// queries (20 s each); the proxy would give up after 30 s.
+const PROXY_TIMEOUT_MS = 150_000;
+
 const nextConfig: NextConfig = {
+  experimental: { proxyTimeout: PROXY_TIMEOUT_MS },
   // The e2e stack's browser reaches the dev server by its compose hostname.
   allowedDevOrigins: ["frontend-e2e"],
   async redirects() {
