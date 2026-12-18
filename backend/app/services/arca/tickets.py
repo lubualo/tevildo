@@ -22,6 +22,9 @@ from app.services.arca.wsaa import AccessTicket, login
 
 # A ticket this close to expiring isn't used: it could expire on the way
 EXPIRY_MARGIN = timedelta(minutes=5)
+# How long WSAA may refuse to give another ticket after the last one
+# (homologación; production waits less)
+RENEWAL_WAIT = timedelta(minutes=10)
 
 
 def _fingerprint(credentials: ArcaCredentials) -> str:
@@ -93,8 +96,18 @@ def get_ticket(
     return ticket
 
 
-def forget_ticket(db: Session, environment: Environment, service: Service, ticket: AccessTicket) -> None:
-    """Drop a ticket its service refused, so the next question logs in again."""
+def forget_ticket(
+    db: Session, environment: Environment, service: Service, ticket: AccessTicket, now: datetime | None = None
+) -> None:
+    """
+    Drop a ticket its service refused, so the next question logs in again.
+
+    A recent one is kept: WSAA wouldn't give another yet, and its "already
+    authenticated" would hide the service's own explanation.
+    """
+    now = now or datetime.now(timezone.utc)
+    if now.astimezone(timezone.utc).replace(tzinfo=None) - ticket.generated_at < RENEWAL_WAIT:
+        return
     db.execute(
         delete(ArcaAccessTicket).where(
             ArcaAccessTicket.environment == environment.value,

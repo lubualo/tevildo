@@ -61,8 +61,8 @@ def soap(body: str) -> str:
     )
 
 
-def ticket_answer(hours: float = 12, token: str = TOKEN) -> tuple[int, str]:
-    now = datetime.now(timezone(timedelta(hours=-3)))
+def ticket_answer(hours: float = 12, token: str = TOKEN, age: timedelta = timedelta()) -> tuple[int, str]:
+    now = datetime.now(timezone(timedelta(hours=-3))) - age
     ticket = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><loginTicketResponse version="1.0"><header>'
         f"<generationTime>{now.isoformat()}</generationTime>"

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
-import { formatDateTime, formatInvoiceNumber } from "@/lib/format";
+import { formatTimestampDate, formatInvoiceNumber } from "@/lib/format";
 import {
   arcaCredentialsSchema,
   arcaLastNumbersSchema,
@@ -27,12 +27,12 @@ const INVOICE_TYPE_LABELS: Record<LastNumbers["results"][number]["invoice_type"]
 function CertificateStatus({ credentials }: { credentials: ArcaCredentials }) {
   const { state, expires_at: expiresAt } = credentials;
   if (state === "ready" && expiresAt) {
-    return <p className="text-sm text-muted-foreground">Certificado válido hasta el {formatDateTime(expiresAt)}.</p>;
+    return <p className="text-sm text-muted-foreground">Certificado válido hasta el {formatTimestampDate(expiresAt)}.</p>;
   }
   if (state === "expired" && expiresAt) {
     return (
       <p className="text-sm text-destructive">
-        El certificado venció el {formatDateTime(expiresAt)}. Hay que crear uno nuevo.
+        El certificado venció el {formatTimestampDate(expiresAt)}. Hay que crear uno nuevo.
       </p>
     );
   }

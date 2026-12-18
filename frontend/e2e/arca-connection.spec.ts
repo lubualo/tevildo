@@ -68,7 +68,7 @@ test("Ajustes shows the last numbers ARCA authorized", async ({ page }) => {
     });
   });
   await page.reload();
-  await expect(panel).toContainText("Certificado válido hasta el 18/12/2028");
+  await expect(panel).toContainText("Certificado válido hasta el 18/12/2028.");
 
   const query = panel.getByRole("button", { name: "Consultar" });
   await panel.getByLabel("Punto de venta").fill("0");

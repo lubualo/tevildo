@@ -208,6 +208,7 @@ def test_one_type_failing_does_not_hide_the_other(db_session, arca):
     (Service.WSFEX, InvoiceType.E, wsfex_answer(error=(1000, "Usuario no autorizado")), "1000"),
 ])
 def test_refused_ticket_is_dropped(db_session, arca, service, invoice_type, answer, code):
+    arca.answers[Service.WSAA] = ticket_answer(age=timedelta(minutes=11))
     good = arca.answers[service]
     arca.answers[service] = answer
     result = numbers(db_session, arca)[invoice_type]
@@ -217,6 +218,14 @@ def test_refused_ticket_is_dropped(db_session, arca, service, invoice_type, answ
     arca.answers[service] = good
     assert numbers(db_session, arca)[invoice_type].number
     assert len(arca.calls(Service.WSAA)) == 3  # one per service, and one more after the refusal
+
+
+def test_recent_refused_ticket_is_kept_so_the_reason_stays_visible(db_session, arca):
+    """WSAA wouldn't give another ticket yet: asking again must repeat WSFE's own words."""
+    arca.answers[Service.WSFE] = wsfe_answer(error=(600, "No aparecio CUIT en lista de relaciones"))
+    for _ in range(2):
+        assert numbers(db_session, arca)[InvoiceType.C].error.code == "600"
+    assert len(arca.calls(Service.WSAA)) == 2  # one per service
 
 
 def test_other_refusals_keep_the_ticket(db_session, arca):
