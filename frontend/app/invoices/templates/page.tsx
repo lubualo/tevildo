@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, FileStack, Plus } from "lucide-react";
+import { ChevronLeft, Copy, FileStack, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorAlert } from "@/components/error-alert";
@@ -48,10 +48,11 @@ function EmptyState() {
 
 function TemplateRow({ template }: { template: InvoiceTemplate }) {
   return (
-    <li>
+    // The row opens the template; Duplicar is its own link beside it (links can't nest)
+    <li className="flex items-center gap-2 pr-3 hover:bg-wash sm:pr-4">
       <Link
         href={`/invoices/templates/${template.id}`}
-        className="flex flex-col gap-1 px-4 py-3 hover:bg-wash focus-visible:bg-wash focus-visible:outline-none sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5"
+        className="flex min-w-0 flex-1 flex-col gap-1 py-3 pl-4 focus-visible:bg-wash focus-visible:outline-none sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:pl-5"
       >
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{template.name}</p>
@@ -67,6 +68,12 @@ function TemplateRow({ template }: { template: InvoiceTemplate }) {
           </p>
         </div>
       </Link>
+      <Button variant="ghost" size="sm" asChild className="shrink-0">
+        <Link href={`/invoices/templates/new?from=${template.id}`} aria-label={`Duplicar ${template.name}`}>
+          <Copy aria-hidden="true" />
+          <span className="hidden sm:inline">Duplicar</span>
+        </Link>
+      </Button>
     </li>
   );
 }

@@ -34,13 +34,14 @@ test("create a Factura E template, edit it into a C, duplicate it, archive it", 
   await page.getByRole("button", { name: "Crear plantilla" }).click();
 
   await expect(page).toHaveURL(/\/invoices\/templates$/);
-  const row = page.getByRole("link", { name: /Acme mensual/ });
+  const row = page.getByRole("link", { name: /^Acme mensual/ });
   await expect(row).toContainText("US$ 4.500,00");
   await expect(row).toContainText("Factura E, punto de venta 4");
   expect(await overflowsHorizontally(page)).toBe(false);
 
   // Edit into a Factura C: the client fields change with the type
   await row.click();
+  await expect(page.getByRole("link", { name: "Duplicar" })).toHaveAttribute("href", /\/invoices\/templates\/new\?from=/);
   await expect(page.getByRole("button", { name: "Archivar" })).toBeVisible();
   expect(await overflowsHorizontally(page)).toBe(false);
   await page.getByRole("radio", { name: "Factura C" }).click();
@@ -60,8 +61,8 @@ test("create a Factura E template, edit it into a C, duplicate it, archive it", 
   await expect(row).toContainText("Factura C, punto de venta 3");
 
   // Duplicate for another client: the invoice is kept, who the client is starts empty
-  await row.click();
-  await page.getByRole("link", { name: "Duplicar" }).click();
+  // From the list: each row has its own Duplicar
+  await page.getByRole("link", { name: "Duplicar Acme mensual" }).click();
   await expect(page).toHaveURL(/\/invoices\/templates\/new\?from=/);
   await expect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Acme mensual (copia)");
   await expect(page.getByRole("radio", { name: "Factura C" })).toHaveAttribute("aria-checked", "true");
@@ -75,7 +76,7 @@ test("create a Factura E template, edit it into a C, duplicate it, archive it", 
   await page.getByLabel("Número de documento").fill("20-12345678-6");
   await page.getByRole("button", { name: "Crear plantilla" }).click();
   await expect(page).toHaveURL(/\/invoices\/templates$/);
-  const copy = page.getByRole("link", { name: /Estudio Pérez/ });
+  const copy = page.getByRole("link", { name: /^Estudio Pérez/ });
   await expect(copy).toContainText("Factura C, punto de venta 3");
 
   // Archive: it asks first, then the template leaves the list (the copy stays)
