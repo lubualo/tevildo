@@ -55,6 +55,10 @@ make copy-sqlite                      # One-time copy of legacy backend/data/app
 make copy-data args="--dry-run"       # Pre-flight for copying local data + PDFs to a deployment (DEPLOY.md)
 make verify-prod url=https://...      # Compare a deployment with the local data over HTTPS
 
+# ARCA certificate (DEPLOY.md, "ARCA certificates"); files go to backend/data/arca/
+make arca-cert name=tevildolocal         # Create the key and the request for WSASS
+make arca-cert-finish name=tevildolocal  # Save the certificate WSASS gave
+
 # Tests
 make test                 # pytest against the tevildo_test database
 make test args="-k auth"  # extra pytest args
@@ -86,6 +90,7 @@ Set in `backend/.env` (gitignored, see `backend/.env.example`) or in Vercel proj
 | `COOKIE_SECURE` | Default `true`; only the e2e stack turns it off |
 | `FX_FETCH_ENABLED` | Default `true`: fetch the dólar MEP for the ARS/US$ switch. Tests and the e2e stack turn it off (no network) |
 | `ARCA_ENABLED` | Default `true`: allow calls to ARCA's web services. Tests and the e2e stack turn it off (no network) |
+| `ARCA_CUIT`, `ARCA_CERT_B64`, `ARCA_KEY_B64` | Certificate and key to log in to ARCA's test environment; local and Vercel Preview only, none in Production until Phase 9. Optional: without them Ajustes says "Sin configurar" |
 | `DEBUG` | Dev only: reload, API docs, tracebacks. Must be off in production |
 
 The backend refuses to start if the login variables are missing or invalid.
@@ -138,7 +143,7 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - `services/monotributo_status.py` - Windows judged against the category tables (exclusion vs K, projected category, annualization, headroom); used by the usage endpoint, exports, `copy_data` and `verify_deployment`
 - `services/excel_report.py`, `services/zip_export.py` - Accountant exports
 - `services/fx_reference.py` - Dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos fallback), stored append-only in `fx_reference_rate`. **Display only**: never feeds invoices, windows or exports (DATA_MODEL.md §11)
-- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate)
+- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate), `credentials.py` (certificate + key, checked together), `soap.py` (zeep over `transport.py`, WSDLs in `wsdl/`), `wsaa.py` (signed login), `tickets.py` (the current access ticket, one login at a time), `wsfe.py` / `wsfex.py` (Factura C / E), `last_numbers.py`. Homologación only (`ACTIVE_ENVIRONMENT`)
 - `app/auth.py` - Credential check (argon2), signed session cookie (itsdangerous)
 
 ### Monotributo Logic
@@ -193,7 +198,7 @@ tevildo/
 │   │   ├── settings.py       # Configuration (pydantic-settings)
 │   │   └── main.py           # FastAPI app, middleware, error handlers
 │   ├── alembic/              # Database migrations
-│   ├── scripts/              # One-shot tools (hash_password, copy_data, vercel_build, seed, e2e_prepare)
+│   ├── scripts/              # One-shot tools (hash_password, arca_certificate, copy_data, vercel_build, seed, e2e_prepare)
 │   ├── tests/                # pytest suite (unit + integration on Postgres)
 │   └── data/                 # Local storage root (gitignored)
 └── docker-compose.yml

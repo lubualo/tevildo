@@ -17,6 +17,9 @@ from requests.adapters import HTTPAdapter
 
 CONNECT_TIMEOUT_SECONDS = 5
 READ_TIMEOUT_SECONDS = 15
+# WSAA has taken 10 s to answer. Giving up on a login is costly: ARCA may have
+# made the ticket already, and then refuses to make another for a while.
+LOGIN_READ_TIMEOUT_SECONDS = 45
 
 # ARCA's production invoice host (servicios1.afip.gov.ar) offers a 1024-bit
 # Diffie-Hellman key, which OpenSSL refuses ("dh key too small"). Leaving DHE
@@ -66,6 +69,7 @@ class ArcaRequest:
     url: str
     body: str | None = None
     soap_action: str | None = None
+    read_timeout: int = READ_TIMEOUT_SECONDS
 
 
 @dataclass(frozen=True)
@@ -119,7 +123,7 @@ class ArcaTransport:
                     request.url,
                     data=request.body.encode("utf-8") if request.body is not None else None,
                     headers=headers,
-                    timeout=(CONNECT_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS),
+                    timeout=(CONNECT_TIMEOUT_SECONDS, request.read_timeout),
                     # ARCA's services don't redirect: following one could send a request elsewhere
                     allow_redirects=False,
                 )

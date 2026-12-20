@@ -1,1 +1,1 @@
-"""ARCA web services (Phase 7): transport, request log and health checks."""
+"""ARCA web services (Phase 7): health checks, login and last authorized numbers."""

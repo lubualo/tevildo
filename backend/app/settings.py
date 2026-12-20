@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     # stack turn it off so they never reach ARCA.
     arca_enabled: bool = True
 
+    # The certificate Tevildo logs in to ARCA with (services/arca/credentials.py).
+    # Base64 of the PEM files, so they fit in one line; `make arca-cert` and
+    # `make arca-cert-finish` produce them. Optional: without them the app works
+    # and Ajustes says "Sin configurar". Test environment (homologación) only.
+    arca_cuit: str | None = None
+    arca_cert_b64: SecretStr | None = None
+    arca_key_b64: SecretStr | None = None
+
     # Model configuration
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -99,7 +107,11 @@ class Settings(BaseSettings):
             return normalize_postgres_url(value) if value else None
         return value
 
-    @field_validator("tevildo_username", "tevildo_password_hash", "session_secret", mode="before")
+    @field_validator(
+        "tevildo_username", "tevildo_password_hash", "session_secret",
+        "arca_cuit", "arca_cert_b64", "arca_key_b64",
+        mode="before",
+    )
     @classmethod
     def _strip_pasted(cls, value: object) -> object:
         if isinstance(value, str):

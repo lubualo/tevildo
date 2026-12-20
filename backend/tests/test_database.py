@@ -4,6 +4,7 @@ from urllib.parse import quote
 import psycopg
 import pytest
 from sqlalchemy import make_url, text
+from sqlalchemy.exc import DBAPIError
 
 from app.database import make_engine
 from tests.conftest import TEST_DATABASE_URL
@@ -43,3 +44,17 @@ def test_no_server_side_prepared_statements():
             assert conn.connection.dbapi_connection.prepare_threshold is None
     finally:
         engine.dispose()
+
+
+def test_values_never_reach_logs_or_error_messages(caplog):
+    """ARCA's access tickets are bound parameters; DEBUG=True echoes every statement."""
+    engine = make_engine(TEST_DATABASE_URL, echo=True)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT CAST(:value AS text)"), {"value": "SECRET"})
+            with pytest.raises(DBAPIError) as caught:
+                conn.execute(text("SELECT CAST(:value AS text), 1/0"), {"value": "SECRET"})
+    finally:
+        engine.dispose()
+    assert "SELECT CAST" in caplog.text
+    assert "SECRET" not in caplog.text and "SECRET" not in str(caught.value)

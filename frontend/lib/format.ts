@@ -77,18 +77,38 @@ export function formatNumber(value: number): string {
   return numberFormatter.format(value);
 }
 
+/** An invoice number as ARCA prints it: (2, 12) → "00002-00000012". */
+export function formatInvoiceNumber(pointOfSale: number, number: number): string {
+  return `${String(pointOfSale).padStart(5, "0")}-${String(number).padStart(8, "0")}`;
+}
+
 /** ISO date (YYYY-MM-DD) → "14/12/2026", without timezone conversions. */
 export function formatDate(iso: string): string {
   const [year, month, day] = iso.slice(0, 10).split("-");
   return `${day}/${month}/${year}`;
 }
 
+const TIME_ZONE = "America/Argentina/Buenos_Aires";
+
+function parseTimestamp(iso: string): Date {
+  // Backend timestamps without an offset are UTC (naive UTC in the database)
+  return new Date(/[zZ]|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`);
+}
+
+/** A UTC timestamp → its day in Argentina, "14/12/2026". */
+export function formatTimestampDate(iso: string): string {
+  return parseTimestamp(iso).toLocaleDateString(LOCALE, {
+    timeZone: TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
 /** A UTC timestamp → "14/12/2026 11:01" in Argentina. */
 export function formatDateTime(iso: string): string {
-  // Backend timestamps without an offset are UTC (naive UTC in the database)
-  const normalized = /[zZ]|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`;
-  return new Date(normalized).toLocaleString(LOCALE, {
-    timeZone: "America/Argentina/Buenos_Aires",
+  return parseTimestamp(iso).toLocaleString(LOCALE, {
+    timeZone: TIME_ZONE,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

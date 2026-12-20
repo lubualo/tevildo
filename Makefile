@@ -1,4 +1,4 @@
-.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite copy-data verify-prod auth-setup rebuild test e2e clean
+.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite copy-data verify-prod auth-setup arca-cert arca-cert-finish rebuild test e2e clean
 
 # Default target - show help
 help:
@@ -23,6 +23,10 @@ help:
 	@echo ""
 	@echo "Auth:"
 	@echo "  make auth-setup  - Generate login credentials for backend/.env"
+	@echo ""
+	@echo "ARCA:"
+	@echo "  make arca-cert        - Create a key and a certificate request (name=tevildolocal)"
+	@echo "  make arca-cert-finish - Save the certificate ARCA gave for it (name=tevildolocal)"
 	@echo ""
 	@echo "Maintenance:"
 	@echo "  make clean       - Remove containers, volumes, and build cache"
@@ -99,6 +103,20 @@ copy-data:
 # Generate login credentials (prompts for the password; paste output into backend/.env)
 auth-setup:
 	docker compose run --rm --no-deps backend python -m scripts.hash_password
+
+# The certificate Tevildo logs in to ARCA with (DEPLOY.md, "ARCA certificates").
+# Files go to backend/data/arca/ (gitignored). Usage: make arca-cert name=tevildolocal
+arca-cert:
+ifndef name
+	$(error name is required. Usage: make arca-cert name=tevildolocal)
+endif
+	docker compose run --rm --no-deps backend python -m scripts.arca_certificate request $(name)
+
+arca-cert-finish:
+ifndef name
+	$(error name is required. Usage: make arca-cert-finish name=tevildolocal)
+endif
+	docker compose run --rm --no-deps backend python -m scripts.arca_certificate finish $(name)
 
 # Force rebuild without cache
 rebuild:

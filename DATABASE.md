@@ -25,9 +25,11 @@ erDiagram
   FX_REFERENCE_RATE
 
   ARCA_REQUEST_LOG
+
+  ARCA_ACCESS_TICKET
 ```
 
-`fx_reference_rate` and `arca_request_log` stand alone: no invoice references them.
+`fx_reference_rate`, `arca_request_log` and `arca_access_ticket` stand alone: no invoice references them.
 
 ---
 
@@ -218,6 +220,21 @@ Every call made to ARCA's web services, with its answer or its failure. Append-o
 
 ---
 
+### 2.11 `arca_access_ticket`
+The access ticket ARCA's login gave for each service. A cache, not a record: one row per environment and service, replaced by each new ticket (the logins are in `arca_request_log`). It holds live credentials for up to 12 hours, stored unencrypted for now (revisit in Phase 9), and is never copied between databases.
+
+**Key fields**
+- `id`
+- `environment` – `homologacion` or `produccion`
+- `service` – `wsfe` or `wsfex`
+- `certificate_sha256` – the certificate it was obtained with; another certificate needs its own ticket
+- `token`, `sign` – what the invoice services ask for
+- `generated_at`, `expires_at` – as ARCA dated them (naive UTC)
+
+Unique on (`environment`, `service`).
+
+---
+
 ## 3. Indexes & Constraints (high-level)
 
 - Index on `invoice.issue_date` for time-based reports
@@ -226,6 +243,7 @@ Every call made to ARCA's web services, with its answer or its failure. Append-o
 - Foreign keys enforced by Postgres (no database-level cascades; deleting an invoice removes its parse attempts through a SQLAlchemy relationship cascade)
 - `CHECK` constraints on enumerated settings (`valid_category`, `valid_income_type`)
 - Index on `arca_request_log.requested_at`
+- Unique `uq_arca_access_ticket_service` on `arca_access_ticket` (`environment`, `service`)
 - Unique `uq_fx_reference_quote` on `fx_reference_rate` (`source`, `kind`, `quoted_at`)
 
 ---

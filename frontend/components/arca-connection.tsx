@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, X } from "lucide-react";
+import { ArcaLastNumbers } from "@/components/arca-last-numbers";
 import { ErrorAlert } from "@/components/error-alert";
 import { Panel } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -114,6 +115,8 @@ export function ArcaConnection({ className }: { className?: string }) {
           <ErrorAlert message={error} onRetry={handleCheck} />
         </div>
       )}
+
+      <ArcaLastNumbers />
     </Panel>
   );
 }

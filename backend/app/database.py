@@ -31,6 +31,9 @@ def make_engine(url: str, echo: bool = False) -> Engine:
         echo=echo,
         # Detects connections dropped while Neon scaled to zero.
         pool_pre_ping=True,
+        # Never put values in logs or error messages: some are credentials
+        # (arca_access_ticket), the rest is financial data.
+        hide_parameters=True,
         # No server-side prepared statements: Neon's pooler (PgBouncer in
         # transaction mode) may hand each transaction a different server
         # connection. Irrelevant for performance at single-user volume.

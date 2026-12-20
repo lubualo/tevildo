@@ -22,6 +22,7 @@ Audit-safety guarantees:
   target database empty, every invoice complete (the lock rule), every source
   PDF present and matching its SHA-256, target storage reachable. Any problem
   stops the run before anything is written.
+- ARCA access tickets are never copied (NOT_COPIED); every other table is.
 - Every value is copied as stored: nothing is recomputed (FX snapshots,
   totals, lock timestamps stay exactly as they were).
 - PDFs go first, write-once: an object already in the target must match its
@@ -46,7 +47,7 @@ from sqlalchemy import Numeric, event, func, inspect, select, text
 from sqlalchemy.engine import Connection, Engine, make_url
 
 from app.database import Base, make_engine
-from app.models import Invoice, StoredFile  # noqa: F401  (registers all models)
+from app.models import ArcaAccessTicket, Invoice, StoredFile  # noqa: F401  (registers all models)
 from app.services.invoice_rules import describe_missing, missing_lock_fields
 from app.services.storage import (
     BlobStorage,
@@ -59,7 +60,9 @@ from app.services.storage import (
 from app.services.windows import argentina_today, invoices_between, monotributo_windows, window_totals
 from app.settings import normalize_postgres_url
 
-TABLES = Base.metadata.sorted_tables  # FK-dependency order
+# Live ARCA credentials, valid for hours and only for the certificate that got them
+NOT_COPIED = {ArcaAccessTicket.__tablename__}
+TABLES = [table for table in Base.metadata.sorted_tables if table.name not in NOT_COPIED]  # FK-dependency order
 CENTS = Decimal("0.01")
 # Never written: looking it up proves the target storage credentials work.
 STORAGE_PROBE_KEY = "tevildo-copy-probe/does-not-exist.pdf"

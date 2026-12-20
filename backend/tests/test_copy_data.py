@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, make_engine
 from app.models import (
+    ArcaAccessTicket,
     ArcaRequestLog,
     FxReferenceRate,
     Invoice,
@@ -132,6 +133,9 @@ def seeded(dbs, src_storage):
         s.add(ArcaRequestLog(id=str(uuid.uuid4()), environment="homologacion", service="wsfe", operation="FEDummy",
                              url="https://arca.test/wsfev1", requested_at=datetime(2026, 11, 30, 15, 0), duration_ms=120,
                              outcome="timeout"))
+        s.add(ArcaAccessTicket(id=str(uuid.uuid4()), environment="homologacion", service="wsfe",
+                               certificate_sha256="ab" * 32, token="t", sign="s",
+                               generated_at=datetime(2026, 11, 30, 15, 0), expires_at=datetime(2026, 12, 1, 3, 0)))
         s.commit()
     return dbs
 
@@ -217,6 +221,9 @@ def test_copy_is_exact_and_verifiable(seeded, src_storage, dst_storage, tmp_path
     assert counts["invoice"] == 3 and counts["invoice_tag"] == 1 and counts["user_settings"] == 1
     with seeded["src"].connect() as s, seeded["dst"].connect() as d:
         for table in Base.metadata.sorted_tables:
+            if table is ArcaAccessTicket.__table__:  # live credentials stay where they are
+                assert s.execute(select(table)).all() and not d.execute(select(table)).all()
+                continue
             assert s.execute(select(table)).all() and sorted(s.execute(select(table)).all()) == sorted(
                 d.execute(select(table)).all()
             ), table.name
