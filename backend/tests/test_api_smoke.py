@@ -138,6 +138,18 @@ def test_activity_start_date_roundtrip_and_validation(client):
         assert client.put("/api/settings", json={"activity_start_date": bad}).status_code == 422, bad
 
 
+def test_issuer_fields_roundtrip(client):
+    resp = client.put("/api/settings", json={"issuer_address": "  Av. Siempreviva 742, CABA ", "gross_income_id": "901-123456-7"})
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["issuer_address"], resp.json()["gross_income_id"]) == ("Av. Siempreviva 742, CABA", "901-123456-7")
+    # Other updates leave them alone; blank or null clears them
+    client.put("/api/settings", json={"company_name": "Test SA"})
+    assert client.get("/api/settings").json()["issuer_address"] == "Av. Siempreviva 742, CABA"
+    cleared = client.put("/api/settings", json={"issuer_address": "  ", "gross_income_id": None}).json()
+    assert (cleared["issuer_address"], cleared["gross_income_id"]) == (None, None)
+    assert client.put("/api/settings", json={"issuer_address": "x" * 301}).status_code == 422
+
+
 def test_categories_current(client, category_version):
     resp = client.get("/api/monotributo/categories/current")
     assert resp.status_code == 200

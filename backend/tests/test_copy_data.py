@@ -21,6 +21,7 @@ from app.models import (
     FxReferenceRate,
     Invoice,
     InvoiceParseAttempt,
+    InvoiceTemplate,
     MonotributoCategoryLimit,
     MonotributoCategoryVersion,
     StoredFile,
@@ -119,7 +120,13 @@ def seeded(dbs, src_storage):
                                        annual_income_limit_goods=Decimal("10277988.13"),
                                        created_at=datetime(2026, 8, 1)))
         s.add(UserSettings(id=str(uuid.uuid4()), company_name="Test", current_category="A",
-                           income_type="services", created_at=datetime(2026, 8, 1), updated_at=datetime(2026, 8, 1)))
+                           income_type="services", issuer_address="Calle 1, CABA", gross_income_id="901-1",
+                           created_at=datetime(2026, 8, 1), updated_at=datetime(2026, 8, 1)))
+        s.add(InvoiceTemplate(id=str(uuid.uuid4()), name="Acme", invoice_type="E", point_of_sale=4,
+                              client_name="Acme Inc.", client_address="1 Main St", client_country=212,
+                              client_tax_id="12-3456789", language=2, currency="USD", description="Services",
+                              amount=Decimal("4500.00"), payment_days=10, service_period="previous_month",
+                              created_at=datetime(2026, 11, 1), updated_at=datetime(2026, 11, 2)))
         recent = _add_invoice(s, src_storage, "00002-00000011")
         _add_invoice(s, src_storage, "00002-00000001", issue_date=OLD, total_ars="1000.50")
         _add_invoice(s, src_storage, "00002-00000012", locked=False)

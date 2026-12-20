@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileText } from "lucide-react";
+import { FileStack, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -162,7 +163,17 @@ export default function InvoicesPage() {
       <PageHeader
         title="Facturas"
         description="Las facturas que subiste. Bloqueá cada una cuando sus datos estén completos: solo las bloqueadas suman."
-        actions={invoices.length > 0 && <UploadInvoiceButton />}
+        actions={
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/invoices/templates">
+                <FileStack aria-hidden="true" />
+                Plantillas
+              </Link>
+            </Button>
+            {invoices.length > 0 && <UploadInvoiceButton />}
+          </>
+        }
       />
       {loading ? (
         <div className="space-y-2" aria-busy="true" aria-label="Cargando facturas">

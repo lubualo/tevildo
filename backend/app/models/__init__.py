@@ -11,6 +11,7 @@ from app.models.tag import Tag, invoice_tag
 from app.models.fx_reference_rate import FxReferenceRate
 from app.models.arca_request_log import ArcaRequestLog
 from app.models.arca_access_ticket import ArcaAccessTicket
+from app.models.invoice_template import InvoiceTemplate
 
 __all__ = [
     "StoredFile",
@@ -24,4 +25,5 @@ __all__ = [
     "FxReferenceRate",
     "ArcaRequestLog",
     "ArcaAccessTicket",
+    "InvoiceTemplate",
 ]

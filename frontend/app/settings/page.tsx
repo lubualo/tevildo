@@ -59,12 +59,16 @@ export default function SettingsPage() {
   const [incomeType, setIncomeType] = useState<"services" | "goods">("services");
   const [currentCategory, setCurrentCategory] = useState<string>("");
   const [activityStart, setActivityStart] = useState("");
+  const [issuerAddress, setIssuerAddress] = useState("");
+  const [grossIncomeId, setGrossIncomeId] = useState("");
 
   const applySettings = (data: UserSettings) => {
     setCompanyName(data.company_name || "");
     setIncomeType(data.income_type);
     setCurrentCategory(data.current_category || "");
     setActivityStart(data.activity_start_date || "");
+    setIssuerAddress(data.issuer_address || "");
+    setGrossIncomeId(data.gross_income_id || "");
   };
 
   useEffect(() => {
@@ -98,6 +102,8 @@ export default function SettingsPage() {
           income_type: incomeType,
           current_category: currentCategory || null,
           activity_start_date: activityStart || null,
+          issuer_address: issuerAddress || null,
+          gross_income_id: grossIncomeId || null,
         }),
       });
       if (!response.ok) {
@@ -156,6 +162,35 @@ export default function SettingsPage() {
             onChange={(e) => setCompanyName(e.target.value)}
             className="mt-2"
           />
+
+          <h3 className="mt-6 text-sm font-medium">Para las facturas que emitís</h3>
+          <p className="text-sm text-muted-foreground">
+            ARCA pide que figuren en cada factura, junto con tu nombre y tu inicio de actividad.
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-[1fr_12rem]">
+            <div>
+              <Label htmlFor="issuer_address">Domicilio comercial</Label>
+              <Input
+                id="issuer_address"
+                placeholder="Calle 123, Ciudad, Provincia"
+                value={issuerAddress}
+                onChange={(e) => setIssuerAddress(e.target.value)}
+                maxLength={300}
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label htmlFor="gross_income_id">Ingresos brutos</Label>
+              <Input
+                id="gross_income_id"
+                placeholder="Número o Exento"
+                value={grossIncomeId}
+                onChange={(e) => setGrossIncomeId(e.target.value)}
+                maxLength={50}
+                className="mt-1.5"
+              />
+            </div>
+          </div>
         </Panel>
 
         <Panel aria-labelledby="monotributo-title" className="space-y-6">

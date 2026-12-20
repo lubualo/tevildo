@@ -73,7 +73,8 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `invoices` – upload, list, detail, update, lock, delete, PDF download
 - `monotributo` – category versions, ARCA update, Monotributo status (`/usage`: the windows against the limits)
 - `reports` – Excel summary, accountant ZIP, full backup
-- `settings` – user settings (company name, current category, income type, activity start date)
+- `settings` – user settings (company name, current category, income type, activity start date, issuer address and ingresos brutos)
+- `templates` – invoice templates (list, create, edit, archive) and ARCA's code lists the form offers (`/codes`)
 - `fx` – the dólar MEP reference quote for the ARS/US$ switch (`/usd`)
 - `arca` – whether this server can reach ARCA's web services (`/check`), whether it has a certificate (`/credentials`), and the last authorized invoice numbers (`/last-numbers`)
 
@@ -85,8 +86,9 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `monotributo_status.py` – the windows judged against the category tables: exclusion vs K, projected category, annualization, headroom
 - `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
+- `templates.py` – which client fields each invoice type needs (E: country, tax ID abroad, address, language; C: document with its check digit, IVA condition)
 - `fx_reference.py` – the dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos as fallback), stored append-only in `fx_reference_rate`
-- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate), `credentials.py` (the certificate and key, checked together), `soap.py` (zeep writes and reads the messages, `transport.py` sends them), `wsaa.py` (login), `tickets.py` (the current access tickets), `wsfe.py` and `wsfex.py` (Factura C and E), `last_numbers.py`
+- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate), `credentials.py` (the certificate and key, checked together), `soap.py` (zeep writes and reads the messages, `transport.py` sends them), `wsaa.py` (login), `tickets.py` (the current access tickets), `wsfe.py` and `wsfex.py` (Factura C and E), `last_numbers.py`, `codes.py` (ARCA's countries, languages, document types and IVA conditions, kept in `codes.json`)
 
 Exchange rates of invoices are entered and snapshotted per invoice. The MEP quote is a separate, display-only reference: US$ figures are ARS ÷ the latest stored quote and never feed invoices, windows or exports (DATA_MODEL.md §11).
 

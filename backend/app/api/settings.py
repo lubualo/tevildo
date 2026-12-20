@@ -27,6 +27,8 @@ class SettingsResponse(BaseModel):
     current_category: Optional[str] = None
     income_type: str
     activity_start_date: Optional[str] = None
+    issuer_address: Optional[str] = None
+    gross_income_id: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -40,6 +42,14 @@ class SettingsUpdate(BaseModel):
     income_type: Optional[str] = Field(None, pattern="^(services|goods)$")
     # Sending null clears it
     activity_start_date: Optional[date] = None
+    # Printed on issued invoices. Sending null or "" clears them
+    issuer_address: Optional[str] = Field(None, max_length=300)
+    gross_income_id: Optional[str] = Field(None, max_length=50)
+
+    @field_validator("issuer_address", "gross_income_id")
+    @classmethod
+    def blank_is_none(cls, value: Optional[str]) -> Optional[str]:
+        return (value.strip() or None) if value is not None else None
 
     @field_validator("activity_start_date")
     @classmethod
@@ -56,6 +66,8 @@ def _response(settings: UserSettings) -> SettingsResponse:
         current_category=settings.current_category,
         income_type=settings.income_type,
         activity_start_date=settings.activity_start_date,
+        issuer_address=settings.issuer_address,
+        gross_income_id=settings.gross_income_id,
         created_at=settings.created_at.isoformat(),
         updated_at=settings.updated_at.isoformat(),
     )
@@ -113,6 +125,9 @@ async def update_settings(
     if "activity_start_date" in update_data.model_fields_set:
         start = update_data.activity_start_date
         settings.activity_start_date = start.isoformat() if start else None
+    for name in ("issuer_address", "gross_income_id"):
+        if name in update_data.model_fields_set:
+            setattr(settings, name, getattr(update_data, name))
 
     settings.updated_at = datetime.now(timezone.utc)
     db.commit()
