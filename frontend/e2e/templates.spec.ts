@@ -8,7 +8,7 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
-test("create a Factura E template, edit it into a C, archive it", async ({ page }) => {
+test("create a Factura E template, edit it into a C, duplicate it, archive it", async ({ page }) => {
   await login(page, "/invoices");
   await page.getByRole("link", { name: "Plantillas" }).click();
   await expect(page).toHaveURL(/\/invoices\/templates$/);
@@ -59,13 +59,33 @@ test("create a Factura E template, edit it into a C, archive it", async ({ page 
   await expect(row).toContainText("Monto a definir");
   await expect(row).toContainText("Factura C, punto de venta 3");
 
-  // Archive: it asks first, then the template leaves the list
+  // Duplicate for another client: the invoice is kept, who the client is starts empty
+  await row.click();
+  await page.getByRole("link", { name: "Duplicar" }).click();
+  await expect(page).toHaveURL(/\/invoices\/templates\/new\?from=/);
+  await expect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Acme mensual (copia)");
+  await expect(page.getByRole("radio", { name: "Factura C" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByLabel("Punto de venta")).toHaveValue("3");
+  await expect(page.getByLabel("Descripción")).toHaveValue("Software development services");
+  await expect(page.getByLabel("Nombre o razón social")).toHaveValue("");
+  await expect(page.getByLabel("Número de documento")).toHaveValue("");
+  expect(await overflowsHorizontally(page)).toBe(false);
+  await page.getByLabel("Nombre", { exact: true }).fill("Estudio Pérez");
+  await page.getByLabel("Nombre o razón social").fill("Estudio Pérez SRL");
+  await page.getByLabel("Número de documento").fill("20-12345678-6");
+  await page.getByRole("button", { name: "Crear plantilla" }).click();
+  await expect(page).toHaveURL(/\/invoices\/templates$/);
+  const copy = page.getByRole("link", { name: /Estudio Pérez/ });
+  await expect(copy).toContainText("Factura C, punto de venta 3");
+
+  // Archive: it asks first, then the template leaves the list (the copy stays)
   await row.click();
   await page.getByRole("button", { name: "Archivar" }).click();
   await expect(page.getByRole("alertdialog")).toContainText("Deja de aparecer al emitir");
   await page.getByRole("alertdialog").getByRole("button", { name: "Archivar" }).click();
   await expect(page).toHaveURL(/\/invoices\/templates$/);
-  await expect(page.getByText("Todavía no hay plantillas")).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(copy).toBeVisible();
 });
 
 test("Ajustes keeps the issuer data printed on invoices", async ({ page }) => {

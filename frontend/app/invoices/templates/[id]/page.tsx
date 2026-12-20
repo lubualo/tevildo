@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, ChevronLeft } from "lucide-react";
+import { Archive, ChevronLeft, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -158,7 +158,17 @@ export default function EditTemplatePage() {
           <PageHeader
             title={template.name}
             description="Los cambios valen para las próximas facturas. Las ya emitidas no cambian."
-            actions={<ArchiveButton template={template} onArchived={handleArchived} />}
+            actions={
+              <>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href={`/invoices/templates/new?from=${template.id}`}>
+                    <Copy aria-hidden="true" />
+                    Duplicar
+                  </Link>
+                </Button>
+                <ArchiveButton template={template} onArchived={handleArchived} />
+              </>
+            }
           />
           {loaded.codes ? (
             <TemplateForm

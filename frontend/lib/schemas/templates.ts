@@ -157,6 +157,24 @@ export function templateToForm(template: InvoiceTemplate): TemplateFormData {
   };
 }
 
+/**
+ * A new template from an existing one: the same invoice (type, punto de
+ * venta, description, amount, terms) for another client. Who the client is
+ * (name, address, document or tax ID) starts empty, so a copy can't be saved
+ * still pointing at the original client; the kind of client (document type,
+ * IVA condition, country, language) is kept.
+ */
+export function copyToForm(template: InvoiceTemplate): TemplateFormData {
+  return {
+    ...templateToForm(template),
+    name: `${template.name} (copia)`.slice(0, 80),
+    client_name: "",
+    client_address: "",
+    client_tax_id: "",
+    doc_number: "",
+  };
+}
+
 /** Only the chosen type's client fields are sent; the others go as null. */
 export function formToInput(form: TemplateFormData): TemplateInput {
   const isE = form.invoice_type === "E";

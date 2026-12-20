@@ -386,6 +386,7 @@ Decided 2026-12-20: homologación only, in three steps (PRs). Puntos de venta in
 - [x] ARCA's code lists (countries, languages, document types, IVA conditions for C) read from homologación and kept in `services/arca/codes.json`
 - [x] Issuer data for the PDF in Ajustes: domicilio comercial and ingresos brutos (`user_settings`)
 - [x] Templates CRUD (`/invoices/templates`), in the backup and in `copy_data`
+- [x] Duplicate a template for another client (same invoice; client name, address and document start empty)
 
 ### Step 2: issuance (backend)
 - [ ] Factura E via WSFEXv1 (`FEXAuthorize`, export type = services, USD + cotización)
