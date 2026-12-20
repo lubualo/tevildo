@@ -366,12 +366,12 @@ Decided 2026-12-18: two steps. Step 1 checks that the server can reach ARCA (no 
 
 ### Step 2: log in and read the last numbers
 - [x] Tool to create the key and request, and to check the certificate (`make arca-cert`, `make arca-cert-finish`); `ARCA_CUIT`, `ARCA_CERT_B64`, `ARCA_KEY_B64` as env secrets (never in repo, DB or Blob)
-- [ ] Homologación certificates created in WSASS (`tevildolocal`, `tevildopreview`), each authorized for `wsfe` and `wsfex`
+- [x] Homologación certificates created in WSASS (`tevildolocal`, `tevildopreview`), each authorized for `wsfe` and `wsfex` (2026-12-20; WSASS names allow only letters and digits)
 - [x] WSAA client (TRA signed with `cryptography`, SOAP via `zeep`); access ticket (12h) kept in `arca_access_ticket`, requested by one function at a time
 - [x] Last-authorized-number calls for WSFEXv1 (E) and WSFEv1 (C), shown in Ajustes
 
 ### Definition of done
-- [ ] WSAA login + last-number queries succeed from local and from Vercel
+- [x] WSAA login + last-number queries succeed from local and from Vercel (2026-12-20: punto de venta 1, E and C both 0 in homologación, from local and from the PR preview)
 
 ---
 
