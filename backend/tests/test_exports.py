@@ -155,7 +155,7 @@ def test_accountant_zip_aborts_on_hash_mismatch(tmp_path):
 
 def test_backup_with_no_invoices(tmp_path):
     out = BackupExportGenerator([], {}, None, LocalStorage(tmp_path), TODAY).generate()
-    assert _names(out) == {"data/invoices.json", "README.txt"}
+    assert _names(out) == {"data/invoices.json", "data/templates.json", "README.txt"}
     assert json.loads(_read(out, "data/invoices.json")) == []
 
 

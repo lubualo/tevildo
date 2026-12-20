@@ -27,9 +27,11 @@ erDiagram
   ARCA_REQUEST_LOG
 
   ARCA_ACCESS_TICKET
+
+  INVOICE_TEMPLATE
 ```
 
-`fx_reference_rate`, `arca_request_log` and `arca_access_ticket` stand alone: no invoice references them.
+`fx_reference_rate`, `arca_request_log`, `arca_access_ticket` and `invoice_template` stand alone: no invoice references them.
 
 ---
 
@@ -185,6 +187,7 @@ The single user's preferences (one row).
 - `current_category` – A–K, or NULL
 - `income_type` – `services` or `goods` (which limit column applies)
 - `activity_start_date` – ISO-8601 start of the Monotributo activity, or NULL (12+ months); used to annualize recategorizations
+- `issuer_address`, `gross_income_id` – domicilio comercial and ingresos brutos, printed on issued invoices (NULL until set)
 - `created_at`, `updated_at`
 
 ---
@@ -235,6 +238,21 @@ Unique on (`environment`, `service`).
 
 ---
 
+### 2.12 `invoice_template`
+What a recurring invoice looks like (Phase 8). Configuration, not a record: editable, and each issued invoice keeps its own copy of what was sent. Archived (`archived_at`) instead of deleted.
+
+**Key fields**
+- `id`, `name`
+- `invoice_type` – `E` (WSFEXv1) or `C` (WSFEv1); `point_of_sale`
+- Client: `client_name`, `client_address`; for E `client_country` (ARCA destination code), `client_tax_id`, `language`; for C `doc_type`, `doc_number`, `iva_condition` (ARCA codes, `services/arca/codes.json`)
+- `currency` – `USD` for E, `ARS` for C
+- `description`, `amount` (optional default, `NUMERIC(12,2)`), `payment_days`, `service_period` (`previous_month` / `current_month`)
+- `created_at`, `updated_at`, `archived_at` (naive UTC)
+
+No exchange rate: it is chosen when issuing.
+
+---
+
 ## 3. Indexes & Constraints (high-level)
 
 - Index on `invoice.issue_date` for time-based reports
@@ -245,6 +263,7 @@ Unique on (`environment`, `service`).
 - Index on `arca_request_log.requested_at`
 - Unique `uq_arca_access_ticket_service` on `arca_access_ticket` (`environment`, `service`)
 - Unique `uq_fx_reference_quote` on `fx_reference_rate` (`source`, `kind`, `quoted_at`)
+- Unique `uq_invoice_template_active_name` on `invoice_template` (`name`) where `archived_at IS NULL`; `CHECK`s on its type, currency per type, punto de venta, amount, payment days and service period
 
 ---
 

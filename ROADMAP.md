@@ -379,18 +379,30 @@ Decided 2026-12-18: two steps. Step 1 checks that the server can reach ARCA (no 
 
 **Goal:** Issue recurring invoices from templates instead of using the ARCA website.
 
-### Backend
-- [ ] `invoice_template` table (client, client country/tax ID, concept, currency, amount, description, invoice type, punto de venta)
+Decided 2026-12-20: homologación only, in three steps (PRs). Puntos de venta in homologación: **C = 3, E = 4** (unused, and not to be confused with the real E invoices at punto de venta 2). Templates hold everything but the exchange rate (it changes daily, so it is chosen when issuing). The Monotributo check always warns, and confirming an invoice that would take the rolling total past K needs an explicit acknowledgement. Test invoices are saved as normal locked invoices marked with their ARCA environment, not filtered out of the totals (real data lives in production), so `make verify-prod` against local data will differ once test invoices exist. Credit notes are step 8.5.
+
+### Step 1: templates
+- [x] `invoice_template` table (additive migration): name, invoice type, punto de venta, client (E: country, tax ID abroad, address, language; C: document, IVA condition), description, optional amount, payment days, service period; archived instead of deleted
+- [x] ARCA's code lists (countries, languages, document types, IVA conditions for C) read from homologación and kept in `services/arca/codes.json`
+- [x] Issuer data for the PDF in Ajustes: domicilio comercial and ingresos brutos (`user_settings`)
+- [x] Templates CRUD (`/invoices/templates`), in the backup and in `copy_data`
+
+### Step 2: issuance (backend)
 - [ ] Factura E via WSFEXv1 (`FEXAuthorize`, export type = services, USD + cotización)
 - [ ] Factura C via WSFEv1 (`FECAESolicitar`, concepto = servicios, service period + due date)
-- [ ] Pre-issue Monotributo check: projected totals of both windows from Phase 6.5 vs category and K limits (warn/block)
-- [ ] Idempotency: on timeout/error, query last authorized number before any retry
+- [ ] Pre-issue Monotributo check: projected totals of both windows from Phase 6.5 vs category and K limits (warn; acknowledgement past K)
+- [ ] Before sending, record "about to issue number N" (`arca_issuance`, committed first); send once, never retry automatically
+- [ ] One unresolved issuance blocks its sequence (type + punto de venta) until resolved
+- [ ] Unknown result (timeout, no answer): ask ARCA for that invoice (`FECompConsultar` / `FEXGetCMP`, and `FEXGetLast_ID`) before anything else; never reuse a WSFEX request ID
 - [ ] PDF generation (reportlab) with mandatory ARCA QR code
 - [ ] Issued invoice created already locked; FX snapshot = rate declared to ARCA (`fx_source = "ARCA"`)
 
-### Frontend
-- [ ] Templates CRUD
-- [ ] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF
+### Step 3: issue flow
+- [ ] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF; unknown-result screen with "Consultar a ARCA"
+- [ ] Issue one E (punto de venta 4) and one C (punto de venta 3) from local and from a preview
+
+### Step 8.5: credit notes (after Phase 8, before Phase 9)
+- [ ] Decide `DATA_MODEL.md` §7 question 5 (how a cancelled sale counts), then nota de crédito E and C
 
 ### Definition of done
 - [ ] E and C invoices issued in homologación, with PDF, QR and full request log
@@ -402,7 +414,7 @@ Decided 2026-12-18: two steps. Step 1 checks that the server can reach ARCA (no 
 - [ ] TOTP second factor (`pyotp`) required before production issuance
 - [ ] Login rate limiting / lockout (needs shared state on serverless, e.g. a Postgres table)
 - [ ] Production certificate (Administrador de Certificados Digitales) linked to `wsfex` and `wsfe`
-- [ ] Web-services puntos de venta created (likely one per service)
+- [ ] Web-services puntos de venta created (likely one per service), and the templates switched to them
 - [ ] First low-value real invoice issued and verified in ARCA
 
 ---

@@ -37,6 +37,11 @@ class UserSettings(Base):
     # 12 months of activity, recategorization annualizes income (Annex art. 12)
     activity_start_date = Column(String, nullable=True)
 
+    # The issuer's data printed on invoices Tevildo issues (Phase 8). The name
+    # is company_name and the start of activities is activity_start_date.
+    issuer_address = Column(String, nullable=True)  # domicilio comercial
+    gross_income_id = Column(String, nullable=True)  # ingresos brutos (IIBB)
+
     # Timestamps
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))

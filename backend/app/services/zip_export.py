@@ -17,6 +17,7 @@ from io import BytesIO
 from typing import List
 
 from app.models.invoice import Invoice
+from app.models.invoice_template import InvoiceTemplate
 from app.models.settings import UserSettings
 from app.models.stored_file import StoredFile
 from app.services.excel_report import ExcelReportGenerator
@@ -148,12 +149,14 @@ class BackupExportGenerator:
         user_settings: UserSettings | None,
         storage: Storage,
         today: date,
+        templates: List[InvoiceTemplate] = (),
     ):
         self.invoices = invoices
         self.stored_files = stored_files
         self.user_settings = user_settings
         self.storage = storage
         self.today = today
+        self.templates = templates
         self.missing: list[MissingPdf] = []
 
     def generate(self) -> BytesIO:
@@ -177,8 +180,12 @@ class BackupExportGenerator:
                     "current_category": self.user_settings.current_category,
                     "income_type": self.user_settings.income_type,
                     "activity_start_date": self.user_settings.activity_start_date,
+                    "issuer_address": self.user_settings.issuer_address,
+                    "gross_income_id": self.user_settings.gross_income_id,
                 }
                 zf.writestr("data/settings.json", json.dumps(settings_data, indent=2))
+
+            zf.writestr("data/templates.json", json.dumps([self._template_data(t) for t in self.templates], indent=2))
 
             zf.writestr("README.txt", self._generate_readme())
 
@@ -204,6 +211,15 @@ class BackupExportGenerator:
             "uploaded_at": inv.uploaded_at.isoformat() if inv.uploaded_at else None,
         }
 
+    @staticmethod
+    def _template_data(template: InvoiceTemplate) -> dict:
+        data = {column.name: getattr(template, column.name) for column in InvoiceTemplate.__table__.columns}
+        # Exact strings: a float could change the amount
+        data["amount"] = f"{template.amount:.2f}" if template.amount is not None else None
+        for name in ("created_at", "updated_at", "archived_at"):
+            data[name] = data[name].isoformat() if data[name] else None
+        return data
+
     def _generate_readme(self) -> str:
         locked = len([i for i in self.invoices if i.locked_at])
         return f"""Tevildo Full Backup
@@ -217,6 +233,7 @@ Contents:
 - pdfs/ - All invoice PDFs organized by status
 - data/invoices.json - Invoice data export
 - data/settings.json - User settings
+- data/templates.json - Invoice templates (archived ones included)
 {missing_pdfs_section(self.missing)}
 To restore: Import the JSON files and copy PDFs to the data directory.
 """

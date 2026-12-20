@@ -1,0 +1,1455 @@
+{
+ "_source": "ARCA homologación, 2026-12-20: FEXGetPARAM_DST_pais, FEXGetPARAM_Idiomas (WSFEXv1); FEParamGetTiposDoc, FEParamGetCondicionIvaReceptor with ClaseCmp=C (WSFEv1)",
+ "countries": [
+  {
+   "id": 101,
+   "name": "BURKINA FASO"
+  },
+  {
+   "id": 102,
+   "name": "ARGELIA"
+  },
+  {
+   "id": 103,
+   "name": "BOTSWANA"
+  },
+  {
+   "id": 104,
+   "name": "BURUNDI"
+  },
+  {
+   "id": 105,
+   "name": "CAMERUN"
+  },
+  {
+   "id": 107,
+   "name": "REP. CENTROAFRICANA."
+  },
+  {
+   "id": 108,
+   "name": "CONGO"
+  },
+  {
+   "id": 109,
+   "name": "REP.DEMOCRAT.DEL CONGO EX ZAIRE"
+  },
+  {
+   "id": 110,
+   "name": "COSTA DE MARFIL"
+  },
+  {
+   "id": 111,
+   "name": "CHAD"
+  },
+  {
+   "id": 112,
+   "name": "BENIN"
+  },
+  {
+   "id": 113,
+   "name": "EGIPTO"
+  },
+  {
+   "id": 115,
+   "name": "GABON"
+  },
+  {
+   "id": 116,
+   "name": "GAMBIA"
+  },
+  {
+   "id": 117,
+   "name": "GHANA"
+  },
+  {
+   "id": 118,
+   "name": "GUINEA"
+  },
+  {
+   "id": 119,
+   "name": "GUINEA ECUATORIAL"
+  },
+  {
+   "id": 120,
+   "name": "KENYA"
+  },
+  {
+   "id": 121,
+   "name": "LESOTHO"
+  },
+  {
+   "id": 122,
+   "name": "LIBERIA"
+  },
+  {
+   "id": 123,
+   "name": "LIBIA"
+  },
+  {
+   "id": 124,
+   "name": "MADAGASCAR"
+  },
+  {
+   "id": 125,
+   "name": "MALAWI"
+  },
+  {
+   "id": 126,
+   "name": "MALI"
+  },
+  {
+   "id": 127,
+   "name": "MARRUECOS"
+  },
+  {
+   "id": 128,
+   "name": "MAURICIO,ISLAS"
+  },
+  {
+   "id": 129,
+   "name": "MAURITANIA"
+  },
+  {
+   "id": 130,
+   "name": "NIGER"
+  },
+  {
+   "id": 131,
+   "name": "NIGERIA"
+  },
+  {
+   "id": 132,
+   "name": "ZIMBABWE"
+  },
+  {
+   "id": 133,
+   "name": "RWANDA"
+  },
+  {
+   "id": 134,
+   "name": "SENEGAL"
+  },
+  {
+   "id": 135,
+   "name": "SIERRA LEONA"
+  },
+  {
+   "id": 136,
+   "name": "SOMALIA"
+  },
+  {
+   "id": 137,
+   "name": "SWAZILANDIA"
+  },
+  {
+   "id": 138,
+   "name": "SUDAN"
+  },
+  {
+   "id": 139,
+   "name": "TANZANIA"
+  },
+  {
+   "id": 140,
+   "name": "TOGO"
+  },
+  {
+   "id": 141,
+   "name": "TUNEZ"
+  },
+  {
+   "id": 142,
+   "name": "UGANDA"
+  },
+  {
+   "id": 144,
+   "name": "ZAMBIA"
+  },
+  {
+   "id": 145,
+   "name": "TERRIT.VINCULADOS AL R UNIDO"
+  },
+  {
+   "id": 146,
+   "name": "TERRIT.VINCULADOS A ESPAÑA"
+  },
+  {
+   "id": 147,
+   "name": "TERRIT.VINCULADOS A FRANCIA"
+  },
+  {
+   "id": 149,
+   "name": "ANGOLA"
+  },
+  {
+   "id": 150,
+   "name": "CABO VERDE"
+  },
+  {
+   "id": 151,
+   "name": "MOZAMBIQUE"
+  },
+  {
+   "id": 152,
+   "name": "SEYCHELLES"
+  },
+  {
+   "id": 153,
+   "name": "DJIBOUTI"
+  },
+  {
+   "id": 155,
+   "name": "COMORAS"
+  },
+  {
+   "id": 156,
+   "name": "GUINEA BISSAU"
+  },
+  {
+   "id": 157,
+   "name": "STO.TOME Y PRINCIPE"
+  },
+  {
+   "id": 158,
+   "name": "NAMIBIA"
+  },
+  {
+   "id": 159,
+   "name": "SUDAFRICA"
+  },
+  {
+   "id": 160,
+   "name": "ERITREA"
+  },
+  {
+   "id": 161,
+   "name": "ETIOPIA"
+  },
+  {
+   "id": 162,
+   "name": "SUDAN"
+  },
+  {
+   "id": 163,
+   "name": "SUDAN DEL SUR"
+  },
+  {
+   "id": 197,
+   "name": "RESTO (AFRICA)"
+  },
+  {
+   "id": 198,
+   "name": "INDETERMINADO (AFRICA)"
+  },
+  {
+   "id": 200,
+   "name": "ARGENTINA"
+  },
+  {
+   "id": 201,
+   "name": "BARBADOS"
+  },
+  {
+   "id": 202,
+   "name": "BOLIVIA"
+  },
+  {
+   "id": 203,
+   "name": "BRASIL"
+  },
+  {
+   "id": 204,
+   "name": "CANADA"
+  },
+  {
+   "id": 205,
+   "name": "COLOMBIA"
+  },
+  {
+   "id": 206,
+   "name": "COSTA RICA"
+  },
+  {
+   "id": 207,
+   "name": "CUBA"
+  },
+  {
+   "id": 208,
+   "name": "CHILE"
+  },
+  {
+   "id": 209,
+   "name": "REPÚBLICA DOMINICANA"
+  },
+  {
+   "id": 210,
+   "name": "ECUADOR"
+  },
+  {
+   "id": 211,
+   "name": "EL SALVADOR"
+  },
+  {
+   "id": 212,
+   "name": "ESTADOS UNIDOS"
+  },
+  {
+   "id": 213,
+   "name": "GUATEMALA"
+  },
+  {
+   "id": 214,
+   "name": "GUYANA"
+  },
+  {
+   "id": 215,
+   "name": "HAITI"
+  },
+  {
+   "id": 216,
+   "name": "HONDURAS"
+  },
+  {
+   "id": 217,
+   "name": "JAMAICA"
+  },
+  {
+   "id": 218,
+   "name": "MEXICO"
+  },
+  {
+   "id": 219,
+   "name": "NICARAGUA"
+  },
+  {
+   "id": 220,
+   "name": "PANAMA"
+  },
+  {
+   "id": 221,
+   "name": "PARAGUAY"
+  },
+  {
+   "id": 222,
+   "name": "PERU"
+  },
+  {
+   "id": 223,
+   "name": "PUERTO RICO"
+  },
+  {
+   "id": 224,
+   "name": "TRINIDAD Y TOBAGO"
+  },
+  {
+   "id": 225,
+   "name": "URUGUAY"
+  },
+  {
+   "id": 226,
+   "name": "VENEZUELA"
+  },
+  {
+   "id": 227,
+   "name": "TERRIT.VINCULADO AL R.UNIDO"
+  },
+  {
+   "id": 228,
+   "name": "TER.VINCULADOS A DINAMARCA"
+  },
+  {
+   "id": 229,
+   "name": "TERRIT.VINCULADOS A FRANCIA AMERIC."
+  },
+  {
+   "id": 230,
+   "name": "TERRIT. HOLANDESES"
+  },
+  {
+   "id": 231,
+   "name": "TER.VINCULADOS A ESTADOS UNIDOS"
+  },
+  {
+   "id": 232,
+   "name": "SURINAME"
+  },
+  {
+   "id": 233,
+   "name": "DOMINICA"
+  },
+  {
+   "id": 234,
+   "name": "SANTA LUCIA"
+  },
+  {
+   "id": 235,
+   "name": "SAN VICENTE Y LAS GRANADINAS"
+  },
+  {
+   "id": 236,
+   "name": "BELICE"
+  },
+  {
+   "id": 237,
+   "name": "ANTIGUA Y BARBUDA"
+  },
+  {
+   "id": 238,
+   "name": "S.CRISTOBAL Y NEVIS"
+  },
+  {
+   "id": 239,
+   "name": "BAHAMAS"
+  },
+  {
+   "id": 240,
+   "name": "GRENADA"
+  },
+  {
+   "id": 241,
+   "name": "ANTILLAS HOLANDESAS"
+  },
+  {
+   "id": 242,
+   "name": "ARUBA"
+  },
+  {
+   "id": 243,
+   "name": "BONAIRE, SAN EUSTAQUIO y SABA"
+  },
+  {
+   "id": 244,
+   "name": "CURAZAO"
+  },
+  {
+   "id": 245,
+   "name": "SAN MARTIN (PARTE HOLANDESA)"
+  },
+  {
+   "id": 250,
+   "name": "AAE Tierra del Fuego - ARGENTINA"
+  },
+  {
+   "id": 251,
+   "name": "ZF La Plata - ARGENTINA"
+  },
+  {
+   "id": 252,
+   "name": "ZF Justo Daract - ARGENTINA"
+  },
+  {
+   "id": 253,
+   "name": "ZF Río Gallegos - ARGENTINA"
+  },
+  {
+   "id": 254,
+   "name": "Islas Malvinas - ARGENTINA"
+  },
+  {
+   "id": 255,
+   "name": "ZF Tucumán - ARGENTINA"
+  },
+  {
+   "id": 256,
+   "name": "ZF Córdoba - ARGENTINA"
+  },
+  {
+   "id": 257,
+   "name": "ZF Mendoza - ARGENTINA"
+  },
+  {
+   "id": 258,
+   "name": "ZF General Pico - ARGENTINA"
+  },
+  {
+   "id": 259,
+   "name": "ZF Comodoro Rivadavia - ARGENTINA"
+  },
+  {
+   "id": 260,
+   "name": "ZF Iquique"
+  },
+  {
+   "id": 261,
+   "name": "ZF Punta Arenas"
+  },
+  {
+   "id": 262,
+   "name": "ZF Salta - ARGENTINA"
+  },
+  {
+   "id": 263,
+   "name": "ZF Paso de los Libres - ARGENTINA"
+  },
+  {
+   "id": 264,
+   "name": "ZF Puerto Iguazú - ARGENTINA"
+  },
+  {
+   "id": 265,
+   "name": "SECTOR ANTARTICO ARG."
+  },
+  {
+   "id": 266,
+   "name": "ZF Coronel Rosales  - ARGENTINA"
+  },
+  {
+   "id": 267,
+   "name": "ZF Concepción Del Uruguay - ARGENTINA"
+  },
+  {
+   "id": 268,
+   "name": "ZF Villa Constitución - ARGENTINA"
+  },
+  {
+   "id": 269,
+   "name": "ZF Puerto Galván - ARGENTINA"
+  },
+  {
+   "id": 270,
+   "name": "ZF Colón - REPÚBLICA DE PANAMÁ"
+  },
+  {
+   "id": 271,
+   "name": "ZF Winner (Sta. C. de la Sierra) - BOLIVIA"
+  },
+  {
+   "id": 272,
+   "name": "ZF PACIFICO - COLOMBIA"
+  },
+  {
+   "id": 273,
+   "name": "ZF COYOL ALAJUELA - COSTA RICA"
+  },
+  {
+   "id": 274,
+   "name": "ZF PERICO - ARGENTINA (Resolución General AFIP N° 5435/2023)"
+  },
+  {
+   "id": 275,
+   "name": "ZF ZAPALA - ARGENTINA"
+  },
+  {
+   "id": 280,
+   "name": "ZF Colonia - URUGUAY"
+  },
+  {
+   "id": 281,
+   "name": "ZF Florida - URUGUAY"
+  },
+  {
+   "id": 282,
+   "name": "ZF Libertad - URUGUAY"
+  },
+  {
+   "id": 283,
+   "name": "ZF Zonamerica - URUGUAY"
+  },
+  {
+   "id": 284,
+   "name": "ZF Nueva Helvecia - URUGUAY"
+  },
+  {
+   "id": 285,
+   "name": "ZF Nueva Palmira - URUGUAY"
+  },
+  {
+   "id": 286,
+   "name": "ZF Río Negro - URUGUAY"
+  },
+  {
+   "id": 287,
+   "name": "ZF Rivera - URUGUAY"
+  },
+  {
+   "id": 288,
+   "name": "ZF San José - URUGUAY"
+  },
+  {
+   "id": 289,
+   "name": "ZF PUNTA PEREIRA - URUGUAY"
+  },
+  {
+   "id": 290,
+   "name": "ZF PARQUE DE LAS CIENCIAS - URUGUAY"
+  },
+  {
+   "id": 291,
+   "name": "ZF Manaos - BRASIL"
+  },
+  {
+   "id": 295,
+   "name": "MAR ARG ZONA ECO.EX"
+  },
+  {
+   "id": 296,
+   "name": "RIOS ARG NAVEG INTER"
+  },
+  {
+   "id": 297,
+   "name": "RESTO AMERICA"
+  },
+  {
+   "id": 298,
+   "name": "INDETERMINADO (AMERICA)"
+  },
+  {
+   "id": 301,
+   "name": "AFGANISTAN"
+  },
+  {
+   "id": 302,
+   "name": "ARABIA SAUDITA"
+  },
+  {
+   "id": 303,
+   "name": "BAHREIN"
+  },
+  {
+   "id": 304,
+   "name": "MYANMAR (EX-BIRMANIA)"
+  },
+  {
+   "id": 305,
+   "name": "BUTAN"
+  },
+  {
+   "id": 306,
+   "name": "CAMBODYA (EX-KAMPUCHE)"
+  },
+  {
+   "id": 307,
+   "name": "SRI LANKA"
+  },
+  {
+   "id": 308,
+   "name": "COREA DEMOCRATICA"
+  },
+  {
+   "id": 309,
+   "name": "COREA REPUBLICANA"
+  },
+  {
+   "id": 310,
+   "name": "CHINA"
+  },
+  {
+   "id": 312,
+   "name": "FILIPINAS"
+  },
+  {
+   "id": 313,
+   "name": "TAIWAN"
+  },
+  {
+   "id": 315,
+   "name": "INDIA"
+  },
+  {
+   "id": 316,
+   "name": "INDONESIA"
+  },
+  {
+   "id": 317,
+   "name": "IRAK"
+  },
+  {
+   "id": 318,
+   "name": "IRAN"
+  },
+  {
+   "id": 319,
+   "name": "ISRAEL"
+  },
+  {
+   "id": 320,
+   "name": "JAPON"
+  },
+  {
+   "id": 321,
+   "name": "JORDANIA"
+  },
+  {
+   "id": 322,
+   "name": "QATAR"
+  },
+  {
+   "id": 323,
+   "name": "KUWAIT"
+  },
+  {
+   "id": 324,
+   "name": "LAOS"
+  },
+  {
+   "id": 325,
+   "name": "LIBANO"
+  },
+  {
+   "id": 326,
+   "name": "MALASIA"
+  },
+  {
+   "id": 327,
+   "name": "MALDIVAS ISLAS"
+  },
+  {
+   "id": 328,
+   "name": "OMAN"
+  },
+  {
+   "id": 329,
+   "name": "MONGOLIA"
+  },
+  {
+   "id": 330,
+   "name": "NEPAL"
+  },
+  {
+   "id": 331,
+   "name": "EMIRATOS ARABES UNIDOS"
+  },
+  {
+   "id": 332,
+   "name": "PAKISTÁN"
+  },
+  {
+   "id": 333,
+   "name": "SINGAPUR"
+  },
+  {
+   "id": 334,
+   "name": "SIRIA"
+  },
+  {
+   "id": 335,
+   "name": "THAILANDIA"
+  },
+  {
+   "id": 337,
+   "name": "VIETNAM"
+  },
+  {
+   "id": 341,
+   "name": "HONG KONG"
+  },
+  {
+   "id": 344,
+   "name": "MACAO"
+  },
+  {
+   "id": 345,
+   "name": "BANGLADESH"
+  },
+  {
+   "id": 346,
+   "name": "BRUNEI"
+  },
+  {
+   "id": 348,
+   "name": "REPUBLICA DE YEMEN"
+  },
+  {
+   "id": 349,
+   "name": "ARMENIA"
+  },
+  {
+   "id": 350,
+   "name": "AZERBAIJAN"
+  },
+  {
+   "id": 351,
+   "name": "GEORGIA"
+  },
+  {
+   "id": 352,
+   "name": "KAZAJSTAN"
+  },
+  {
+   "id": 353,
+   "name": "KIRGUIZISTAN"
+  },
+  {
+   "id": 354,
+   "name": "TAYIKISTAN"
+  },
+  {
+   "id": 355,
+   "name": "TURKMENISTAN"
+  },
+  {
+   "id": 356,
+   "name": "UZBEKISTAN"
+  },
+  {
+   "id": 357,
+   "name": "TERR. AU. PALESTINOS"
+  },
+  {
+   "id": 358,
+   "name": "REPUBLICA DEMOCRATICA DE TIMOR ORIENTAL"
+  },
+  {
+   "id": 397,
+   "name": "RESTO DE ASIA"
+  },
+  {
+   "id": 398,
+   "name": "INDET.(ASIA)"
+  },
+  {
+   "id": 401,
+   "name": "ALBANIA"
+  },
+  {
+   "id": 404,
+   "name": "ANDORRA"
+  },
+  {
+   "id": 405,
+   "name": "AUSTRIA"
+  },
+  {
+   "id": 406,
+   "name": "BELGICA"
+  },
+  {
+   "id": 407,
+   "name": "BULGARIA"
+  },
+  {
+   "id": 409,
+   "name": "DINAMARCA"
+  },
+  {
+   "id": 410,
+   "name": "ESPAÑA"
+  },
+  {
+   "id": 411,
+   "name": "FINLANDIA"
+  },
+  {
+   "id": 412,
+   "name": "FRANCIA"
+  },
+  {
+   "id": 413,
+   "name": "GRECIA"
+  },
+  {
+   "id": 414,
+   "name": "HUNGRIA"
+  },
+  {
+   "id": 415,
+   "name": "IRLANDA"
+  },
+  {
+   "id": 416,
+   "name": "ISLANDIA"
+  },
+  {
+   "id": 417,
+   "name": "ITALIA"
+  },
+  {
+   "id": 418,
+   "name": "LIECHTENSTEIN"
+  },
+  {
+   "id": 419,
+   "name": "LUXEMBURGO"
+  },
+  {
+   "id": 420,
+   "name": "MALTA"
+  },
+  {
+   "id": 421,
+   "name": "MONACO"
+  },
+  {
+   "id": 422,
+   "name": "NORUEGA"
+  },
+  {
+   "id": 423,
+   "name": "PAISES BAJOS"
+  },
+  {
+   "id": 424,
+   "name": "POLONIA"
+  },
+  {
+   "id": 425,
+   "name": "PORTUGAL"
+  },
+  {
+   "id": 426,
+   "name": "REINO UNIDO"
+  },
+  {
+   "id": 427,
+   "name": "RUMANIA"
+  },
+  {
+   "id": 428,
+   "name": "SAN MARINO"
+  },
+  {
+   "id": 429,
+   "name": "SUECIA"
+  },
+  {
+   "id": 430,
+   "name": "SUIZA"
+  },
+  {
+   "id": 431,
+   "name": "VATICANO(SANTA SEDE)"
+  },
+  {
+   "id": 433,
+   "name": "POS.BRIT.(EUROPA)"
+  },
+  {
+   "id": 435,
+   "name": "CHIPRE"
+  },
+  {
+   "id": 436,
+   "name": "TURQUIA"
+  },
+  {
+   "id": 438,
+   "name": "ALEMANIA,REP.FED."
+  },
+  {
+   "id": 439,
+   "name": "BIELORRUSIA"
+  },
+  {
+   "id": 440,
+   "name": "ESTONIA"
+  },
+  {
+   "id": 441,
+   "name": "LETONIA"
+  },
+  {
+   "id": 442,
+   "name": "LITUANIA"
+  },
+  {
+   "id": 443,
+   "name": "MOLDAVIA"
+  },
+  {
+   "id": 444,
+   "name": "RUSIA"
+  },
+  {
+   "id": 445,
+   "name": "UCRANIA"
+  },
+  {
+   "id": 446,
+   "name": "BOSNIA HERZEGOVINA"
+  },
+  {
+   "id": 447,
+   "name": "CROACIA"
+  },
+  {
+   "id": 448,
+   "name": "ESLOVAQUIA"
+  },
+  {
+   "id": 449,
+   "name": "ESLOVENIA"
+  },
+  {
+   "id": 450,
+   "name": "MACEDONIA"
+  },
+  {
+   "id": 451,
+   "name": "REP. CHECA"
+  },
+  {
+   "id": 453,
+   "name": "MONTENEGRO"
+  },
+  {
+   "id": 454,
+   "name": "SERBIA"
+  },
+  {
+   "id": 497,
+   "name": "RESTO EUROPA"
+  },
+  {
+   "id": 498,
+   "name": "INDET.(EUROPA)"
+  },
+  {
+   "id": 501,
+   "name": "AUSTRALIA"
+  },
+  {
+   "id": 503,
+   "name": "NAURU"
+  },
+  {
+   "id": 504,
+   "name": "NUEVA ZELANDIA"
+  },
+  {
+   "id": 505,
+   "name": "VANATU"
+  },
+  {
+   "id": 506,
+   "name": "SAMOA OCCIDENTAL"
+  },
+  {
+   "id": 507,
+   "name": "TERRITORIO VINCULADOS A AUSTRALIA"
+  },
+  {
+   "id": 508,
+   "name": "TERRITORIOS VINCULADOS AL R. UNIDO"
+  },
+  {
+   "id": 509,
+   "name": "TERRITORIOS VINCULADOS A FRANCIA"
+  },
+  {
+   "id": 510,
+   "name": "TER VINCULADOS A NUEVA. ZELANDA"
+  },
+  {
+   "id": 511,
+   "name": "TER. VINCULADOS A ESTADOS UNIDOS"
+  },
+  {
+   "id": 512,
+   "name": "FIJI, ISLAS"
+  },
+  {
+   "id": 513,
+   "name": "PAPUA NUEVA GUINEA"
+  },
+  {
+   "id": 514,
+   "name": "KIRIBATI, ISLAS"
+  },
+  {
+   "id": 515,
+   "name": "MICRONESIA,EST.FEDER"
+  },
+  {
+   "id": 516,
+   "name": "PALAU"
+  },
+  {
+   "id": 517,
+   "name": "TUVALU"
+  },
+  {
+   "id": 518,
+   "name": "SALOMON,ISLAS"
+  },
+  {
+   "id": 519,
+   "name": "TONGA"
+  },
+  {
+   "id": 520,
+   "name": "MARSHALL,ISLAS"
+  },
+  {
+   "id": 521,
+   "name": "MARIANAS,ISLAS"
+  },
+  {
+   "id": 597,
+   "name": "RESTO OCEANIA"
+  },
+  {
+   "id": 598,
+   "name": "INDET.(OCEANIA)"
+  },
+  {
+   "id": 652,
+   "name": "ANGUILA (TERRITORIO NO AUTONOMO DEL R. UNIDO)"
+  },
+  {
+   "id": 653,
+   "name": "ARUBA (TERRITORIO DE PAISES BAJOS)"
+  },
+  {
+   "id": 654,
+   "name": "ISLA DE COOK (TERRITORIO AUTONOMO ASOCIADO A NUEVA ZELANDA)"
+  },
+  {
+   "id": 655,
+   "name": "PATAU"
+  },
+  {
+   "id": 656,
+   "name": "POLINESIA FRANCESA (TERRITORIO DE ULTRAMAR DE FRANCIA)"
+  },
+  {
+   "id": 659,
+   "name": "ANTILLAS HOLANDESAS (TERRITORIO DE PAISES BAJOS)"
+  },
+  {
+   "id": 662,
+   "name": "ASCENCION"
+  },
+  {
+   "id": 663,
+   "name": "BERMUDAS (TERRITORIO NO AUTONOMO DEL R. UNIDO)"
+  },
+  {
+   "id": 664,
+   "name": "CAMPIONE DITALIA"
+  },
+  {
+   "id": 665,
+   "name": "COLONIA DE GIBRALTAR"
+  },
+  {
+   "id": 666,
+   "name": "GROENLANDIA"
+  },
+  {
+   "id": 667,
+   "name": "GUAM (TERRITORIO NO AUTONOMO DE LOS ESTADOS UNIDOS)"
+  },
+  {
+   "id": 668,
+   "name": "HONG KONG (TERRITORIO DE CHINA)"
+  },
+  {
+   "id": 669,
+   "name": "ISLAS AZORES"
+  },
+  {
+   "id": 670,
+   "name": "ISLAS DEL CANAL (GUERNESEY, JERSEY, ALDERNEY, G.STARK, L.SARK, ETC)"
+  },
+  {
+   "id": 671,
+   "name": "ISLAS CAIMAN (TERRITORIO NO AUTONOMO DEL R UNIDO)"
+  },
+  {
+   "id": 672,
+   "name": "ISLA CHRISTMAS"
+  },
+  {
+   "id": 673,
+   "name": "ISLA DE COCOS O KEELING"
+  },
+  {
+   "id": 676,
+   "name": "ISLA DE MAN (TERRITORIO DEL REINO UNIDO)"
+  },
+  {
+   "id": 677,
+   "name": "ISLA DE NORFOLK (TERRITORIO DEL REINO UNIDO)"
+  },
+  {
+   "id": 678,
+   "name": "ISLAS TURCAS Y CAICOS (TERRITORIO NO AUTONOMO DEL REINO UNIDO)"
+  },
+  {
+   "id": 679,
+   "name": "ISLAS PACIFICO"
+  },
+  {
+   "id": 680,
+   "name": "ISLAS DE SAN PEDRO Y MIGUELON"
+  },
+  {
+   "id": 681,
+   "name": "ISLA QESHM"
+  },
+  {
+   "id": 682,
+   "name": "ISLAS VIRGENES BRITANICAS (TERRITORIO NO AUTONOMO DEL REINO UNIDO)"
+  },
+  {
+   "id": 683,
+   "name": "ISLAS VIRGENES DE ESTADOS UNIDOS DE AMERICA"
+  },
+  {
+   "id": 684,
+   "name": "LABUAM"
+  },
+  {
+   "id": 685,
+   "name": "MADEIRA (TERRITORIO DE PORTUGAL)"
+  },
+  {
+   "id": 686,
+   "name": "MONSERRAT (TERRITORIO NO AUTONOMO DEL REINO UNIDO)"
+  },
+  {
+   "id": 687,
+   "name": "NIUE"
+  },
+  {
+   "id": 690,
+   "name": "PITCAIRN"
+  },
+  {
+   "id": 693,
+   "name": "REGIMEN APLICABLE A LAS SA FINANCIERAS (LEY 11073 DE LA ROU)"
+  },
+  {
+   "id": 694,
+   "name": "SANTA ELENA"
+  },
+  {
+   "id": 695,
+   "name": "SAMOA AMERICANA"
+  },
+  {
+   "id": 696,
+   "name": "ARCHIPIELAGO DE SVBALBARD"
+  },
+  {
+   "id": 697,
+   "name": "TRISTAN DA CUNHA"
+  },
+  {
+   "id": 698,
+   "name": "TRIESTE (ITALIA)"
+  },
+  {
+   "id": 699,
+   "name": "TOKELAU"
+  },
+  {
+   "id": 700,
+   "name": "ZONA LIBRE DE OSTRAVA (CIUDAD DE LA ANTIGUA CHECOSLOVAQUIA)"
+  },
+  {
+   "id": 997,
+   "name": "RESTO CONTINENTE"
+  },
+  {
+   "id": 998,
+   "name": "INDET.(CONTINENTE)"
+  }
+ ],
+ "languages": [
+  {
+   "id": 1,
+   "name": "Español"
+  },
+  {
+   "id": 2,
+   "name": "Inglés"
+  },
+  {
+   "id": 3,
+   "name": "Portugués"
+  }
+ ],
+ "doc_types": [
+  {
+   "id": 80,
+   "name": "CUIT"
+  },
+  {
+   "id": 86,
+   "name": "CUIL"
+  },
+  {
+   "id": 87,
+   "name": "CDI"
+  },
+  {
+   "id": 89,
+   "name": "LE"
+  },
+  {
+   "id": 90,
+   "name": "LC"
+  },
+  {
+   "id": 91,
+   "name": "CI Extranjera"
+  },
+  {
+   "id": 92,
+   "name": "en trámite"
+  },
+  {
+   "id": 93,
+   "name": "Acta Nacimiento"
+  },
+  {
+   "id": 95,
+   "name": "CI Bs. As. RNP"
+  },
+  {
+   "id": 96,
+   "name": "DNI"
+  },
+  {
+   "id": 94,
+   "name": "Pasaporte"
+  },
+  {
+   "id": 0,
+   "name": "CI Policía Federal"
+  },
+  {
+   "id": 1,
+   "name": "CI Buenos Aires"
+  },
+  {
+   "id": 2,
+   "name": "CI Catamarca"
+  },
+  {
+   "id": 3,
+   "name": "CI Córdoba"
+  },
+  {
+   "id": 4,
+   "name": "CI Corrientes"
+  },
+  {
+   "id": 5,
+   "name": "CI Entre Ríos"
+  },
+  {
+   "id": 6,
+   "name": "CI Jujuy"
+  },
+  {
+   "id": 7,
+   "name": "CI Mendoza"
+  },
+  {
+   "id": 8,
+   "name": "CI La Rioja"
+  },
+  {
+   "id": 9,
+   "name": "CI Salta"
+  },
+  {
+   "id": 10,
+   "name": "CI San Juan"
+  },
+  {
+   "id": 11,
+   "name": "CI San Luis"
+  },
+  {
+   "id": 12,
+   "name": "CI Santa Fe"
+  },
+  {
+   "id": 13,
+   "name": "CI Santiago del Estero"
+  },
+  {
+   "id": 14,
+   "name": "CI Tucumán"
+  },
+  {
+   "id": 16,
+   "name": "CI Chaco"
+  },
+  {
+   "id": 17,
+   "name": "CI Chubut"
+  },
+  {
+   "id": 18,
+   "name": "CI Formosa"
+  },
+  {
+   "id": 19,
+   "name": "CI Misiones"
+  },
+  {
+   "id": 20,
+   "name": "CI Neuquén"
+  },
+  {
+   "id": 21,
+   "name": "CI La Pampa"
+  },
+  {
+   "id": 22,
+   "name": "CI Río Negro"
+  },
+  {
+   "id": 23,
+   "name": "CI Santa Cruz"
+  },
+  {
+   "id": 24,
+   "name": "CI Tierra del Fuego"
+  },
+  {
+   "id": 99,
+   "name": "Doc. (Otro)"
+  }
+ ],
+ "iva_conditions_c": [
+  {
+   "id": 1,
+   "name": "IVA Responsable Inscripto"
+  },
+  {
+   "id": 4,
+   "name": "IVA Sujeto Exento"
+  },
+  {
+   "id": 5,
+   "name": "Consumidor Final"
+  },
+  {
+   "id": 6,
+   "name": "Responsable Monotributo"
+  },
+  {
+   "id": 7,
+   "name": "Sujeto No Categorizado"
+  },
+  {
+   "id": 8,
+   "name": "Proveedor del Exterior"
+  },
+  {
+   "id": 9,
+   "name": "Cliente del Exterior"
+  },
+  {
+   "id": 10,
+   "name": "IVA Liberado – Ley N° 19.640"
+  },
+  {
+   "id": 13,
+   "name": "Monotributista Social"
+  },
+  {
+   "id": 15,
+   "name": "IVA No Alcanzado"
+  },
+  {
+   "id": 16,
+   "name": "Monotributo Trabajador Independiente Promovido"
+  }
+ ]
+}

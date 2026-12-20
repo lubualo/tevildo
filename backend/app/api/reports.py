@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.invoice import Invoice
+from app.models.invoice_template import InvoiceTemplate
 from app.models.settings import UserSettings
 from app.models.stored_file import StoredFile
 from app.services.excel_report import ExcelReportGenerator
@@ -126,6 +127,7 @@ async def export_full_backup(
         user_settings=user_settings,
         storage=storage,
         today=today,
+        templates=db.query(InvoiceTemplate).order_by(InvoiceTemplate.created_at).all(),
     ).generate()
 
     company_name = user_settings.company_name if user_settings else None
