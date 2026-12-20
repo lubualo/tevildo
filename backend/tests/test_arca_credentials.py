@@ -72,7 +72,7 @@ def test_configured_credentials():
 
 # --- scripts/arca_certificate.py ------------------------------------------------
 
-NAME = "tevildo-test"
+NAME = "tevildotest"
 
 
 @pytest.fixture
@@ -126,6 +126,22 @@ def test_finish_refuses_what_is_not_a_certificate(run, typed, capsys):
     assert not (run.directory / f"{NAME}.env").exists()
 
 
+def test_finish_explains_a_pasted_request(run, capsys):
+    run("request", CUIT)
+    request = (run.directory / f"{NAME}.csr").read_text()
+    # Stops at the request's END line instead of waiting for a certificate
+    assert run("finish", request + "never read\n") == 1
+    assert "the request" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("typed", ["some-token\n\n", "\n\nsome-token\n\n"])
+def test_finish_stops_at_a_blank_line_after_something_else(run, typed, capsys, monkeypatch):
+    run("request", CUIT)
+    monkeypatch.setattr("sys.stdin", io.StringIO(typed + pem(make_certificate())))
+    assert arca_certificate.main(["finish", NAME]) == 1
+    assert "not a certificate" in capsys.readouterr().err
+
+
 def test_finish_refuses_another_keys_certificate(run, capsys):
     run("request", CUIT)
     assert run("finish", pem(make_certificate())) == 1
@@ -146,8 +162,9 @@ def test_mistakes_are_explained(run, capsys):
     assert run("request", "20123456785") == 1
     assert "mistyped" in capsys.readouterr().err
     assert not (run.directory / f"{NAME}.key").exists()
-    with pytest.raises(SystemExit):
-        arca_certificate.main(["request", "../escape"])
+    for name in ["../escape", "tevildo-local"]:  # WSASS rejects anything but letters and digits
+        with pytest.raises(SystemExit):
+            arca_certificate.main(["request", name])
 
 
 def test_key_is_a_plain_rsa_pem(run):

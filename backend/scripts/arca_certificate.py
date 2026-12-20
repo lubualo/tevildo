@@ -2,8 +2,8 @@
 Create the key and certificate Tevildo uses to log in to ARCA (see DEPLOY.md).
 
 Usage (through make, inside the backend container):
-    python -m scripts.arca_certificate request tevildo-local
-    python -m scripts.arca_certificate finish tevildo-local
+    python -m scripts.arca_certificate request tevildolocal
+    python -m scripts.arca_certificate finish tevildolocal
 
 `request` asks for the CUIT and writes, under data/arca/ (never in Git):
     <name>.key   the private key: a secret, stays on this computer
@@ -34,8 +34,10 @@ PUBLIC_EXPONENT = 65537
 ORGANIZATION = "Tevildo"  # required in a request; WSASS leaves it out of the certificate
 OWNER_ONLY = 0o600
 
-_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
-_PEM_END = "-----END CERTIFICATE-----"
+_NAME = re.compile(r"[a-z0-9]{1,50}")  # WSASS accepts only letters and digits
+_PEM_BEGIN = "-----BEGIN "
+_PEM_END = "-----END "
+_PEM_REQUEST = "-----BEGIN CERTIFICATE REQUEST-----"
 _PEM_CERTIFICATE = re.compile(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", re.DOTALL)
 
 
@@ -75,6 +77,10 @@ def create_request(directory: Path, name: str, cuit: str) -> Path:
 
 def _parse_pasted_certificate(pasted: str) -> x509.Certificate:
     """Read a certificate copied from a web page, whatever happened to its line breaks."""
+    if _PEM_REQUEST in pasted:
+        raise CredentialsError(
+            "That is the request (the .csr file), not the certificate: copy the text WSASS answered with"
+        )
     match = _PEM_CERTIFICATE.search(pasted)
     if match is None:
         raise CredentialsError("That is not a certificate: it must go from BEGIN CERTIFICATE to END CERTIFICATE")
@@ -104,8 +110,12 @@ def finish(directory: Path, name: str, pasted: str) -> tuple[Path, x509.Certific
 
 
 def _read_pasted_certificate() -> str:
-    lines = []
+    """Read until the pasted block ends; without a BEGIN line, a blank line ends it too."""
+    lines: list[str] = []
     for line in sys.stdin:
+        typed = any(seen.strip() for seen in lines)
+        if not line.strip() and typed and not any(_PEM_BEGIN in seen for seen in lines):
+            break  # something that isn't a certificate, then Enter: don't wait forever
         lines.append(line)
         if _PEM_END in line:
             break
@@ -115,10 +125,10 @@ def _read_pasted_certificate() -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create the key and certificate for ARCA.")
     parser.add_argument("step", choices=["request", "finish"])
-    parser.add_argument("name", help="e.g. tevildo-local")
+    parser.add_argument("name", help="e.g. tevildolocal")
     args = parser.parse_args(argv)
     if not _NAME.fullmatch(args.name):
-        parser.error("the name can only have lowercase letters, digits and hyphens")
+        parser.error("the name can only have lowercase letters and digits, as WSASS requires")
     directory = default_directory()
     shown = f"backend/data/arca/{args.name}"  # the same folder, as seen from the host
     try:

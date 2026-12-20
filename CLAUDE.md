@@ -56,8 +56,8 @@ make copy-data args="--dry-run"       # Pre-flight for copying local data + PDFs
 make verify-prod url=https://...      # Compare a deployment with the local data over HTTPS
 
 # ARCA certificate (DEPLOY.md, "ARCA certificates"); files go to backend/data/arca/
-make arca-cert name=tevildo-local         # Create the key and the request for WSASS
-make arca-cert-finish name=tevildo-local  # Save the certificate WSASS gave
+make arca-cert name=tevildolocal         # Create the key and the request for WSASS
+make arca-cert-finish name=tevildolocal  # Save the certificate WSASS gave
 
 # Tests
 make test                 # pytest against the tevildo_test database

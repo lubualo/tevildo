@@ -30,7 +30,7 @@ How Tevildo runs on Vercel, and the exact commands to set it up and operate it. 
 | `STORAGE_BACKEND` | `blob` | `blob` | you |
 | `TEVILDO_USERNAME`, `TEVILDO_PASSWORD_HASH` | same values in both | | you (sensitive) |
 | `SESSION_SECRET` | own value | own value (different) | you (sensitive) |
-| `ARCA_CUIT`, `ARCA_CERT_B64`, `ARCA_KEY_B64` | **not set** until Phase 9 | the `tevildo-preview` certificate | you (sensitive) |
+| `ARCA_CUIT`, `ARCA_CERT_B64`, `ARCA_KEY_B64` | **not set** until Phase 9 | the `tevildopreview` certificate | you (sensitive) |
 
 `DEBUG` and `COOKIE_SECURE` are left unset (defaults: off and on). The backend refuses to start without valid login variables.
 
@@ -171,7 +171,7 @@ vercel env ls
 
 ### 5. ARCA certificates
 
-ARCA recognizes Tevildo by a certificate (like an ID card) and a private key (the signature that proves the card is yours). There are two, both for ARCA's **test** environment: `tevildo-local` for this computer and `tevildo-preview` for the Vercel previews. With one shared certificate, logging in from one place could block the other for some minutes.
+ARCA recognizes Tevildo by a certificate (like an ID card) and a private key (the signature that proves the card is yours). There are two, both for ARCA's **test** environment: `tevildolocal` for this computer and `tevildopreview` for the Vercel previews. With one shared certificate, logging in from one place could block the other for some minutes.
 
 The key never leaves your computer except as a Vercel secret. Don't paste `.key` or `.env` files anywhere else. Everything is kept in `backend/data/arca/`, which Git ignores.
 
@@ -180,38 +180,38 @@ The key never leaves your computer except as a Vercel secret. Don't paste `.key`
 1. Administrador de Relaciones de Clave Fiscal → Adherir servicio → ARCA → Servicios Interactivos → **WSASS - Autogestión Certificados Homologación** → Confirmar.
 2. Log out and back in: WSASS appears in Mis Servicios.
 
-**For each certificate** (shown for `tevildo-local`; then repeat with `tevildo-preview`):
+**For each certificate** (shown for `tevildolocal`; then repeat with `tevildopreview`):
 
 1. Create the key and the request. It asks for your CUIT:
    ```powershell
-   make arca-cert name=tevildo-local
+   make arca-cert name=tevildolocal
    ```
 2. Copy the request to the clipboard (it isn't secret):
    ```powershell
-   Get-Content backend\data\arca\tevildo-local.csr | Set-Clipboard
+   Get-Content backend\data\arca\tevildolocal.csr | Set-Clipboard
    ```
-3. In WSASS → **Nuevo Certificado**: "Nombre simbólico del DN" is `tevildo-local`; paste the request in "Solicitud de certificado en formato PKCS10"; press **Crear DN y obtener certificado**. Copy all the text it answers with, from `-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----`.
+3. In WSASS → **Nuevo Certificado**: "Nombre simbólico del DN" is `tevildolocal`; paste the request in "Solicitud de certificado en formato PKCS10"; press **Crear DN y obtener certificado**. Copy all the text it answers with, from `-----BEGIN CERTIFICATE-----` to `-----END CERTIFICATE-----`.
 4. Save it: run this, paste the text and press Enter. It checks that the certificate belongs to the key:
    ```powershell
-   make arca-cert-finish name=tevildo-local
+   make arca-cert-finish name=tevildolocal
    ```
-5. In WSASS → **Crear autorización a servicio**, twice: choose `tevildo-local`, your own CUIT as "CUIT representado", and the service `wsfe`; then the same with `wsfex`.
+5. In WSASS → **Crear autorización a servicio**, twice: choose `tevildolocal`, your own CUIT as "CUIT representado", and the service `wsfe`; then the same with `wsfex`.
 
 **Use them:**
 
 - Local: add the settings to `backend/.env` and restart.
   ```powershell
-  Get-Content backend\data\arca\tevildo-local.env | Add-Content backend\.env
+  Get-Content backend\data\arca\tevildolocal.env | Add-Content backend\.env
   docker compose up -d backend
   ```
-- Preview: copy each value from `backend/data/arca/tevildo-preview.env` at the prompt, then redeploy the preview. Never add them to `production`.
+- Preview: copy each value from `backend/data/arca/tevildopreview.env` at the prompt, then redeploy the preview. Never add them to `production`.
   ```powershell
   vercel env add ARCA_CUIT preview --sensitive --scope lucas-projects-74d19e52
   vercel env add ARCA_CERT_B64 preview --sensitive --scope lucas-projects-74d19e52
   vercel env add ARCA_KEY_B64 preview --sensitive --scope lucas-projects-74d19e52
   ```
 
-Certificates can't be deleted from WSASS. To replace one (it expired, or the key was exposed), repeat the steps with a new name, such as `tevildo-local-2`.
+Certificates can't be deleted from WSASS. To replace one (it expired, or the key was exposed), repeat the steps with a new name, such as `tevildolocal2`.
 
 ### 6. Connect Git
 

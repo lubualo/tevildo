@@ -25,8 +25,8 @@ help:
 	@echo "  make auth-setup  - Generate login credentials for backend/.env"
 	@echo ""
 	@echo "ARCA:"
-	@echo "  make arca-cert        - Create a key and a certificate request (name=tevildo-local)"
-	@echo "  make arca-cert-finish - Save the certificate ARCA gave for it (name=tevildo-local)"
+	@echo "  make arca-cert        - Create a key and a certificate request (name=tevildolocal)"
+	@echo "  make arca-cert-finish - Save the certificate ARCA gave for it (name=tevildolocal)"
 	@echo ""
 	@echo "Maintenance:"
 	@echo "  make clean       - Remove containers, volumes, and build cache"
@@ -105,16 +105,16 @@ auth-setup:
 	docker compose run --rm --no-deps backend python -m scripts.hash_password
 
 # The certificate Tevildo logs in to ARCA with (DEPLOY.md, "ARCA certificates").
-# Files go to backend/data/arca/ (gitignored). Usage: make arca-cert name=tevildo-local
+# Files go to backend/data/arca/ (gitignored). Usage: make arca-cert name=tevildolocal
 arca-cert:
 ifndef name
-	$(error name is required. Usage: make arca-cert name=tevildo-local)
+	$(error name is required. Usage: make arca-cert name=tevildolocal)
 endif
 	docker compose run --rm --no-deps backend python -m scripts.arca_certificate request $(name)
 
 arca-cert-finish:
 ifndef name
-	$(error name is required. Usage: make arca-cert-finish name=tevildo-local)
+	$(error name is required. Usage: make arca-cert-finish name=tevildolocal)
 endif
 	docker compose run --rm --no-deps backend python -m scripts.arca_certificate finish $(name)
 
