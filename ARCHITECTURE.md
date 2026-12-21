@@ -77,6 +77,7 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `templates` – invoice templates (list, create, edit, archive) and ARCA's code lists the form offers (`/codes`)
 - `fx` – the dólar MEP reference quote for the ARS/US$ switch (`/usd`)
 - `arca` – whether this server can reach ARCA's web services (`/check`), whether it has a certificate (`/credentials`), and the last authorized invoice numbers (`/last-numbers`)
+- `issuance` – issuing an invoice from a template: preview (number, ARCA's rate, Monotributo check), issue, list, resolve an unknown result, dismiss a conflict, complete a PDF that failed
 
 ### Services (`app/services/`)
 - `pdf_parser.py` – best-effort extraction from invoice PDFs; manual review is the fallback
@@ -87,8 +88,10 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
 - `templates.py` – which client fields each invoice type needs (E: country, tax ID abroad, address, language; C: document with its check digit, IVA condition)
+- `issue_check.py` – the Monotributo check before issuing: the rolling total with the new invoice against K (pending invoices counted), and the projected category
+- `invoice_pdf.py` – the PDF of an issued invoice (reportlab, deterministic) with ARCA's QR code
 - `fx_reference.py` – the dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos as fallback), stored append-only in `fx_reference_rate`
-- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate), `credentials.py` (the certificate and key, checked together), `soap.py` (zeep writes and reads the messages, `transport.py` sends them), `wsaa.py` (login), `tickets.py` (the current access tickets), `wsfe.py` and `wsfex.py` (Factura C and E), `last_numbers.py`, `codes.py` (ARCA's countries, languages, document types and IVA conditions, kept in `codes.json`)
+- `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate), `credentials.py` (the certificate and key, checked together), `soap.py` (zeep writes and reads the messages, `transport.py` sends them), `wsaa.py` (login), `tickets.py` (the current access tickets), `wsfe.py` and `wsfex.py` (Factura C and E: build, send, judge the answer, find an invoice, ARCA's rate), `authorization.py` (what an answer means: authorized, rejected or unknown), `environment.py` (the active environment; PRODUCCION is refused), `issuance.py` (the issuing protocol below), `last_numbers.py`, `codes.py` (ARCA's countries, languages, document types and IVA conditions, kept in `codes.json`)
 
 Exchange rates of invoices are entered and snapshotted per invoice. The MEP quote is a separate, display-only reference: US$ figures are ARS ÷ the latest stored quote and never feed invoices, windows or exports (DATA_MODEL.md §11).
 
@@ -107,6 +110,18 @@ ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL
 - **Separate certificates** for local and preview, so one's login doesn't block the other's. Production has none until Phase 9.
 - Tickets are stored unencrypted: in homologación they can't issue anything real. Revisit in Phase 9. `copy_data` leaves them out, and the backup doesn't include them.
 - The service descriptions (WSDL) are in the repository, so a call doesn't depend on downloading them. They come from homologación; addresses always come from `transport.py`.
+
+### Issuing an invoice
+ARCA numbers invoices in sequence per type and punto de venta, and an authorized invoice can't be taken back (only cancelled with a credit note). A request whose answer is lost may or may not have been authorized. So the protocol never guesses and never retries (`services/arca/issuance.py`):
+
+1. **Preview.** The next number (ARCA's last + 1), for E ARCA's rate of the business day before the invoice date (`FEXGetPARAM_Ctz`, walking back over days without one), the ARS total, the service period and payment date, the Monotributo check, and whatever blocks issuing.
+2. **Confirm.** The request carries the number and rate the user saw; if either moved, nothing is sent. Past K needs an explicit acknowledgement; missing issuer data refuses.
+3. **Record, then send.** An `arca_issuance` row in `pending` ("about to issue number N") is committed first. A partial unique index allows one unresolved issuance per sequence, so a second one fails right there. Then `sent_at` is set by a conditional update: only the request that wins it sends, once, with a 60 s read timeout. For E, the request Id is max(ARCA's last Id, any Id Tevildo used) + 1, and a unique index stops reuse: resending an Id makes ARCA answer the earlier request.
+4. **Judge the answer.** Approved with a CAE → `authorized`. Rejected (including a refused ticket, which is dropped) → `rejected`, and the number is free. A timeout, a lost connection, a SOAP fault, ARCA's internal errors (500, 501, 502, 505) or an answer about another invoice → `unknown`, and the sequence stays blocked.
+5. **Resolve.** "Consultar a ARCA" (at least 2 minutes after sending) asks ARCA for that number (`FECompConsultar` / `FEXGetCMP`) and the last number (plus `FEXGetLast_ID`, recorded only). The same invoice with a CAE → `authorized`. Not there and the last number below N → `not_issued`. Anything else → `conflict`: the sequence stays blocked until a later check settles it, or the user dismisses it with a note. A `pending` row never sent resolves to `not_issued` without asking ARCA, and its sender can no longer claim it.
+6. **Complete.** An authorized issuance becomes a locked invoice (`status = ISSUED`, `fx_source = ARCA`, the environment), with its PDF stored at `invoices/YYYY/MM/<issuance id>.pdf`. If storing fails the CAE is kept and "complete" finishes it later; it is idempotent.
+
+Every call is in `arca_request_log` (without token and sign) and every check in the issuance's `arca_result_json`. The PDF is rebuilt from the issuance's `printed` snapshot, so it matches byte for byte. Homologación invoices say "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL". `environment.py` makes the code refuse PRODUCCION, before any call or row, until Phase 9.
 
 ---
 
@@ -147,6 +162,8 @@ ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL
 6. User confirms or edits extracted data, and saves
 7. Invoice locked for reporting (irreversible: no edit, no delete). Only a complete, saved invoice can be locked; the confirmation shows the exact values being locked
 
+An invoice issued through ARCA skips these steps: it is created `ISSUED` and already locked (see "Issuing an invoice").
+
 ---
 
 ## 📈 Monotributo Logic
@@ -179,7 +196,6 @@ ARCA's production invoice host offers a 1024-bit Diffie-Hellman key that OpenSSL
 
 ## 🚀 Future Extensions (Non-Blocking)
 
-- Invoice issuance through ARCA's web services (Phase 8)
 - TOTP second factor and login rate limiting (Phase 9)
 - Advanced projections and simulations
 

@@ -1,0 +1,734 @@
+"""
+Issuing an invoice through ARCA, without ever issuing it twice or losing one.
+
+In plain terms: Tevildo writes down "I'm about to ask ARCA for invoice C
+0003-00000008" before asking, sends the request exactly once, and if it doesn't
+learn the answer it asks ARCA "did you authorize 0003-00000008?" before
+anything else can be issued on that sequence.
+
+1. preview(): the invoice a template would make today, with ARCA's next
+   number, ARCA's exchange rate (Factura E) and the Monotributo projection.
+2. issue(): checks again with ARCA (number and rate must not have moved),
+   commits an arca_issuance row in state "pending" (the partial unique index
+   allows one unresolved row per sequence: that is the lock), then commits
+   sent_at, then sends the request once. Authorized: the CAE is committed at
+   once, then complete() makes the PDF and the locked invoice. Refused: the
+   number was not used. No clear answer: "unknown", and nothing else happens.
+3. resolve(): only when asked, never automatically. Asks ARCA for invoice N
+   itself: found and identical -> authorized; not found and ARCA's last number
+   is below N -> not_issued; anything else -> conflict, for a person to look at.
+4. dismiss(): a conflict leaves only by asking again or by this, with a note.
+5. complete(): the PDF and the invoice from the stored data, if they're missing.
+
+Every state change is a compare-and-set UPDATE, so two requests racing on the
+same row can't both win. Homologación only: production is refused at every layer.
+"""
+import json
+import logging
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, fields
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.arca_issuance import UNRESOLVED_STATES, ArcaIssuance
+from app.models.invoice import Invoice
+from app.models.invoice_template import InvoiceTemplate
+from app.models.settings import UserSettings
+from app.models.stored_file import StoredFile
+from app.services.arca import wsfe, wsfex
+from app.services.arca.authorization import AuthorizeAnswer, FoundInvoice, Verdict
+from app.services.arca.codes import NO_DOCUMENT, arca_codes
+from app.services.arca.credentials import ArcaCredentials
+from app.services.arca.environment import ACTIVE_ENVIRONMENT, refuse_production
+from app.services.arca.errors import ArcaRejected
+from app.services.arca.request_log import record_calls
+from app.services.arca.tickets import forget_ticket, get_ticket
+from app.services.arca.transport import ArcaTransport, Environment, Service
+from app.services.arca.wsaa import AccessTicket
+from app.services.invoice_pdf import InvoiceDocument, day, render_invoice
+from app.services.issue_check import IssueCheck, load_issue_check
+from app.services.storage import Storage, StorageError, sha256_hex
+from app.services.windows import add_months, argentina_today
+
+logger = logging.getLogger(__name__)
+
+# Asking ARCA too soon after sending could catch it still processing the request
+RESOLVE_WAIT = timedelta(minutes=2)
+# How old an invoice date ARCA accepts (WSFEXv1 1500: N-5; WSFEv1 10016,
+# services: N-10). Future dates are allowed by ARCA but not by Tevildo
+# (decided 2026-12-20): the rate rule changes for them.
+MAX_DAYS_BACK = {"E": 5, "C": 10}
+# How far before the invoice date to look for ARCA's last exchange rate
+# (weekends and holidays have none)
+RATE_LOOKBACK_DAYS = 10
+ISSUED_STATUS = "ISSUED"
+FX_SOURCE = "ARCA"
+CENTS = Decimal("0.01")
+PDF_TYPE = "application/pdf"
+MIN_NOTE_LENGTH = 10
+_SERVICES = {"E": Service.WSFEX, "C": Service.WSFE}
+_TICKET_REFUSED = {"E": wsfex.TICKET_REFUSED, "C": wsfe.TICKET_REFUSED}
+_ISSUER_FIELDS = {
+    "company_name": "razón social",
+    "issuer_address": "domicilio comercial",
+    "gross_income_id": "ingresos brutos",
+    "activity_start_date": "inicio de actividades",
+}
+
+
+# --- Errors (messages in Spanish: they are shown as they are) ----------------
+
+class IssuanceError(Exception):
+    """The request can't go on. The message is for the user."""
+
+
+class IssueRefused(IssuanceError):
+    """The invoice as asked can't be issued (date, template, issuer data...)."""
+
+
+class SequenceBlocked(IssuanceError):
+    def __init__(self, issuance: ArcaIssuance) -> None:
+        super().__init__(
+            f"Primero resolvé la factura {issuance.invoice_type} {_number_text(issuance.point_of_sale, issuance.number)}: "
+            "todavía no se sabe si ARCA la autorizó."
+        )
+        self.issuance_id = issuance.id
+
+
+class PreviewOutdated(IssuanceError):
+    """ARCA's number or rate is no longer the one previewed."""
+
+
+class AcknowledgementRequired(IssuanceError):
+    pass
+
+
+class NotResolvable(IssuanceError):
+    """The issuance isn't in a state this action applies to, or it's too soon."""
+
+
+class NotFound(IssuanceError):
+    pass
+
+
+# --- What is issued -----------------------------------------------------------
+
+@dataclass(frozen=True)
+class IssueRequest:
+    template_id: str
+    issue_date: date
+    amount: Decimal  # in the template's currency
+
+
+@dataclass(frozen=True)
+class Preview:
+    template: InvoiceTemplate
+    invoice_type: str
+    point_of_sale: int
+    number: int
+    issue_date: date
+    currency: str
+    total: Decimal
+    rate: Decimal  # 1 for pesos
+    rate_date: date | None  # Factura E: the day ARCA's rate is from
+    total_ars: Decimal
+    service_from: date
+    service_to: date
+    payment_due: date
+    check: IssueCheck
+    missing_issuer_fields: list[str]  # Spanish labels; issuing needs them all
+    blocked_by: ArcaIssuance | None  # an unresolved issuance on this sequence
+
+
+Clock = Callable[[], datetime]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _naive(moment: datetime) -> datetime:
+    return moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _number_text(point_of_sale: int, number: int) -> str:
+    return f"{point_of_sale:05d}-{number:08d}"
+
+
+def ars_total(total: Decimal, rate: Decimal) -> Decimal:
+    return (total * rate).quantize(CENTS, ROUND_HALF_UP)
+
+
+def service_period(rule: str, issue_date: date) -> tuple[date, date]:
+    """previous_month: the whole month before the invoice's; current_month: the invoice's month."""
+    month_start = issue_date.replace(day=1)
+    start = add_months(month_start, -1) if rule == "previous_month" else month_start
+    return start, add_months(start, 1) - timedelta(days=1)
+
+
+def check_issue_date(invoice_type: str, issue_date: date, today: date, last_issued: date | None = None) -> None:
+    if issue_date > today:
+        raise IssueRefused("La fecha de la factura no puede ser posterior a hoy.")
+    days = MAX_DAYS_BACK[invoice_type]
+    if issue_date < today - timedelta(days=days):
+        raise IssueRefused(f"ARCA acepta facturas {invoice_type} con fecha de hasta {days} días atrás.")
+    if last_issued and issue_date < last_issued:
+        raise IssueRefused(
+            f"La fecha no puede ser anterior a la de la última factura {invoice_type} de ese punto de venta "
+            f"({day(last_issued)})."
+        )
+
+
+def _missing_issuer_fields(settings: UserSettings | None) -> list[str]:
+    return [label for name, label in _ISSUER_FIELDS.items() if not (settings and getattr(settings, name))]
+
+
+def _template(db: Session, template_id: str) -> InvoiceTemplate:
+    template = db.get(InvoiceTemplate, template_id)
+    if template is None:
+        raise NotFound("No existe esa plantilla.")
+    if template.archived_at is not None:
+        raise IssueRefused("La plantilla está archivada.")
+    return template
+
+
+def _unresolved(db: Session, environment: Environment, invoice_type: str, point_of_sale: int) -> ArcaIssuance | None:
+    return db.scalars(select(ArcaIssuance).where(
+        ArcaIssuance.environment == environment.value,
+        ArcaIssuance.invoice_type == invoice_type,
+        ArcaIssuance.point_of_sale == point_of_sale,
+        ArcaIssuance.state.in_(UNRESOLVED_STATES),
+    )).first()
+
+
+def _last_issued_date(db: Session, environment: Environment, invoice_type: str, point_of_sale: int) -> date | None:
+    """Date of the newest invoice Tevildo got authorized on this sequence."""
+    rows = db.scalars(select(ArcaIssuance.request_json).where(
+        ArcaIssuance.environment == environment.value,
+        ArcaIssuance.invoice_type == invoice_type,
+        ArcaIssuance.point_of_sale == point_of_sale,
+        ArcaIssuance.state == "authorized",
+    ).order_by(ArcaIssuance.number.desc()).limit(1)).all()
+    return date.fromisoformat(json.loads(rows[0])["printed"]["issue_date"]) if rows else None
+
+
+class _Arca:
+    """One ARCA service as one issuance sees it: the ticket, the logging, the refusal handling."""
+
+    def __init__(
+        self, db: Session, transport: ArcaTransport, credentials: ArcaCredentials,
+        environment: Environment, invoice_type: str,
+    ) -> None:
+        refuse_production(environment)
+        self.db, self.transport, self.credentials = db, transport, credentials
+        self.environment, self.invoice_type = environment, invoice_type
+        self.service = _SERVICES[invoice_type]
+        self.ticket: AccessTicket = get_ticket(db, transport, environment, self.service, credentials)
+
+    def log(self, call) -> None:
+        record_calls(self.db, [call])
+
+    def ask(self, operation: Callable[..., Any], *arguments) -> Any:
+        """A read: on a refused ticket, forget it so the next question logs in again."""
+        try:
+            return operation(
+                self.transport, self.environment, self.ticket, self.credentials.cuit, *arguments, self.log
+            )
+        except ArcaRejected as error:
+            if error.code == _TICKET_REFUSED[self.invoice_type]:
+                forget_ticket(self.db, self.environment, self.service, self.ticket)
+            raise
+
+    def last_number(self, point_of_sale: int) -> int:
+        module = wsfex if self.invoice_type == "E" else wsfe
+        return self.ask(module.last_number, point_of_sale)
+
+    def rate_before(self, issue_date: date) -> tuple[Decimal, date]:
+        """ARCA's dollar rate of the last day with one before the invoice date (WSFEXv1 2053)."""
+        for back in range(1, RATE_LOOKBACK_DAYS + 1):
+            on = issue_date - timedelta(days=back)
+            rate = self.ask(wsfex.exchange_rate, on)
+            if rate is not None:
+                return rate, on
+        raise IssueRefused(
+            f"ARCA no tiene cotización del dólar en los {RATE_LOOKBACK_DAYS} días anteriores a la fecha de la factura."
+        )
+
+
+def _draft(
+    db: Session, arca: _Arca, template: InvoiceTemplate, request: IssueRequest, today: date, now: datetime
+) -> Preview:
+    environment = arca.environment
+    # WSFEv1 10016: a Factura C can't be dated before the last one of its sequence
+    last_issued = (
+        _last_issued_date(db, environment, template.invoice_type, template.point_of_sale)
+        if template.invoice_type == "C" else None
+    )
+    check_issue_date(template.invoice_type, request.issue_date, today, last_issued)
+    number = arca.last_number(template.point_of_sale) + 1
+    if template.invoice_type == "E":
+        rate, rate_date = arca.rate_before(request.issue_date)
+    else:
+        rate, rate_date = Decimal(1), None
+    total = request.amount.quantize(CENTS)
+    total_ars = ars_total(total, rate)
+    service_from, service_to = service_period(template.service_period, request.issue_date)
+    return Preview(
+        template=template,
+        invoice_type=template.invoice_type,
+        point_of_sale=template.point_of_sale,
+        number=number,
+        issue_date=request.issue_date,
+        currency=template.currency,
+        total=total,
+        rate=rate,
+        rate_date=rate_date,
+        total_ars=total_ars,
+        service_from=service_from,
+        service_to=service_to,
+        payment_due=request.issue_date + timedelta(days=template.payment_days),
+        check=load_issue_check(db, today, request.issue_date, total_ars, _naive(now)),
+        missing_issuer_fields=_missing_issuer_fields(db.scalars(select(UserSettings)).first()),
+        blocked_by=_unresolved(db, environment, template.invoice_type, template.point_of_sale),
+    )
+
+
+def preview(
+    db: Session, transport: ArcaTransport, credentials: ArcaCredentials, request: IssueRequest,
+    clock: Clock = _utc_now, environment: Environment = ACTIVE_ENVIRONMENT,
+) -> Preview:
+    """The invoice as it would be issued now. Reads from ARCA, writes only the call log."""
+    refuse_production(environment)
+    template = _template(db, request.template_id)
+    now = clock()
+    arca = _Arca(db, transport, credentials, environment, template.invoice_type)
+    return _draft(db, arca, template, request, argentina_today(now), now)
+
+
+# --- The request and the printed copy -------------------------------------------
+
+def _code_name(codes, code_id: int | None) -> str | None:
+    return next((code.name for code in codes if code.id == code_id), None)
+
+
+def _document(draft: Preview, environment: Environment, settings: UserSettings, credentials: ArcaCredentials) -> dict:
+    """What the PDF shows besides the CAE, as stored JSON (rebuilds the PDF deterministically)."""
+    template, codes = draft.template, arca_codes()
+    english = template.invoice_type == "E" and template.language == 2
+    if template.invoice_type == "E":
+        client_id_label, client_id = ("Tax ID" if english else "ID impositivo"), template.client_tax_id
+        qr_doc_type = qr_doc_number = None
+        notes = (
+            f"Service period: {day(draft.service_from)} to {day(draft.service_to)}" if english
+            else f"Período facturado: {day(draft.service_from)} al {day(draft.service_to)}"
+        )
+    else:
+        no_document = template.doc_type == NO_DOCUMENT
+        client_id_label = _code_name(codes.doc_types, template.doc_type) or "Documento"
+        client_id = None if no_document else template.doc_number
+        qr_doc_type, qr_doc_number = template.doc_type, (0 if no_document else int(template.doc_number))
+        notes = None
+    document = InvoiceDocument(
+        is_test=environment is Environment.HOMOLOGACION,
+        invoice_type=template.invoice_type,
+        point_of_sale=draft.point_of_sale,
+        number=draft.number,
+        issue_date=draft.issue_date,
+        issuer_name=settings.company_name,
+        issuer_cuit=credentials.cuit,
+        issuer_address=settings.issuer_address,
+        gross_income_id=settings.gross_income_id,
+        activity_start=date.fromisoformat(settings.activity_start_date),
+        client_name=template.client_name,
+        client_address=template.client_address,
+        client_id_label=client_id_label,
+        client_id=client_id,
+        client_iva_condition=_code_name(codes.iva_conditions, template.iva_condition),
+        client_country=_code_name(codes.countries, template.client_country),
+        payment_method=wsfex.PAYMENT_METHOD if template.invoice_type == "E" else None,
+        description=template.description,
+        service_from=draft.service_from,
+        service_to=draft.service_to,
+        payment_due=draft.payment_due,
+        currency=draft.currency,
+        total=draft.total,
+        rate=draft.rate,
+        total_ars=draft.total_ars,
+        language=template.language,
+        notes=notes,
+        cae="0",  # placeholder, not stored: the CAE comes from ARCA's answer
+        cae_due_date=draft.issue_date,
+        qr_doc_type=qr_doc_type,
+        qr_doc_number=qr_doc_number,
+    )
+    printed = {name: value for name, value in asdict(document).items() if name not in ("cae", "cae_due_date")}
+    return json.loads(json.dumps(printed, default=str))
+
+
+def _printed_document(issuance: ArcaIssuance) -> InvoiceDocument:
+    printed = json.loads(issuance.request_json)["printed"]
+    values: dict[str, Any] = {}
+    for field in fields(InvoiceDocument):
+        if field.name in ("cae", "cae_due_date"):
+            continue
+        value = printed[field.name]
+        if field.type is date:
+            value = date.fromisoformat(value)
+        elif field.type is Decimal:
+            value = Decimal(value)
+        values[field.name] = value
+    return InvoiceDocument(
+        **values, cae=issuance.cae, cae_due_date=date.fromisoformat(issuance.cae_due_date)
+    )
+
+
+def _arca_request(draft: Preview, request_id: int | None, notes: str | None) -> dict:
+    template = draft.template
+    if template.invoice_type == "E":
+        return wsfex.build_request(wsfex.FacturaE(
+            request_id=request_id,
+            point_of_sale=draft.point_of_sale,
+            number=draft.number,
+            issue_date=draft.issue_date,
+            total=draft.total,
+            rate=draft.rate,
+            country=template.client_country,
+            client_name=template.client_name,
+            client_address=template.client_address,
+            client_tax_id=template.client_tax_id,
+            language=template.language,
+            description=template.description,
+            payment_date=draft.payment_due,
+            commercial_notes=notes or "",
+        ))
+    no_document = template.doc_type == NO_DOCUMENT
+    return wsfe.build_request(wsfe.FacturaC(
+        point_of_sale=draft.point_of_sale,
+        number=draft.number,
+        issue_date=draft.issue_date,
+        total=draft.total,
+        doc_type=template.doc_type,
+        doc_number=0 if no_document else int(template.doc_number),
+        iva_condition=template.iva_condition,
+        service_from=draft.service_from,
+        service_to=draft.service_to,
+        payment_due=draft.payment_due,
+    ))
+
+
+def _next_request_id(db: Session, arca: _Arca, environment: Environment) -> int:
+    """Above both ARCA's last Id and every Id Tevildo ever recorded: never reused."""
+    from_arca = arca.ask(wsfex.last_request_id)
+    recorded = db.scalar(
+        select(func.max(ArcaIssuance.request_id)).where(ArcaIssuance.environment == environment.value)
+    ) or 0
+    return max(from_arca, recorded) + 1
+
+
+# --- State changes ----------------------------------------------------------------
+
+def _transition(db: Session, issuance_id: str, from_states: tuple[str, ...], *conditions, **values) -> bool:
+    """Compare-and-set: changes the row only if it is still in one of `from_states`. Commits."""
+    result = db.execute(
+        update(ArcaIssuance)
+        .where(ArcaIssuance.id == issuance_id, ArcaIssuance.state.in_(from_states), *conditions)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return result.rowcount == 1
+
+
+def _answer_json(answer: AuthorizeAnswer) -> str:
+    return json.dumps({
+        "answer": answer.raw,
+        "observations": [asdict(message) for message in answer.observations],
+        "errors": [asdict(message) for message in answer.errors],
+    }, ensure_ascii=False, default=str)
+
+
+def _record_answer(db: Session, issuance: ArcaIssuance, answer: AuthorizeAnswer, now: datetime) -> None:
+    problem = answer.first_problem
+    values: dict[str, Any] = {"arca_result_json": _answer_json(answer)}
+    if answer.verdict is Verdict.AUTHORIZED:
+        values |= {
+            "state": "authorized", "cae": answer.cae,
+            "cae_due_date": answer.cae_due_date.isoformat() if answer.cae_due_date else None,
+            "resolved_at": _naive(now),
+        }
+    elif answer.verdict is Verdict.REJECTED:
+        values |= {"state": "rejected", "resolved_at": _naive(now)}
+    else:
+        values |= {"state": "unknown"}
+    if answer.verdict is not Verdict.AUTHORIZED and problem:
+        values |= {"error_code": problem.code, "error_message": problem.message}
+    if not _transition(db, issuance.id, ("pending",), **values):  # nothing else moves a sent pending row
+        logger.error("ARCA answered issuance %s, but it was no longer pending", issuance.id)
+    db.refresh(issuance)
+
+
+def issue(
+    db: Session, transport: ArcaTransport, credentials: ArcaCredentials, storage: Storage,
+    request: IssueRequest, expected_number: int, expected_rate: Decimal | None, acknowledge_k: bool,
+    clock: Clock = _utc_now, environment: Environment = ACTIVE_ENVIRONMENT,
+) -> ArcaIssuance:
+    """
+    Ask ARCA to authorize the previewed invoice, once. Returns the issuance in
+    its new state: authorized (with the invoice, unless the PDF failed),
+    rejected or unknown. Raises IssuanceError before sending anything if the
+    preview is outdated, the sequence is blocked or an acknowledgement is missing.
+    """
+    refuse_production(environment)
+    template = _template(db, request.template_id)
+    now = clock()
+    arca = _Arca(db, transport, credentials, environment, template.invoice_type)
+    draft = _draft(db, arca, template, request, argentina_today(now), now)
+
+    if draft.blocked_by is not None:
+        raise SequenceBlocked(draft.blocked_by)
+    if draft.missing_issuer_fields:
+        raise IssueRefused(f"Completá en Ajustes: {', '.join(draft.missing_issuer_fields)}.")
+    if draft.number != expected_number:
+        raise PreviewOutdated(
+            f"ARCA ya no espera el número {expected_number} sino el {draft.number}. Revisá la vista previa de nuevo."
+        )
+    if draft.invoice_type == "E" and draft.rate != expected_rate:
+        raise PreviewOutdated("La cotización de ARCA cambió. Revisá la vista previa de nuevo.")
+    if draft.check.exceeds_k and not acknowledge_k:
+        raise AcknowledgementRequired(
+            "Esta factura haría pasar el total de los últimos 12 meses por encima del límite de la categoría K. "
+            "Confirmá que lo sabés para emitirla."
+        )
+
+    request_id = _next_request_id(db, arca, environment) if draft.invoice_type == "E" else None
+    settings = db.scalars(select(UserSettings)).first()
+    printed = _document(draft, environment, settings, credentials)
+    arca_request = _arca_request(draft, request_id, printed["notes"])
+
+    # 1. Write down "about to issue number N", and commit it before anything is sent
+    issuance = ArcaIssuance(
+        id=str(uuid.uuid4()),
+        environment=environment.value,
+        invoice_type=draft.invoice_type,
+        point_of_sale=draft.point_of_sale,
+        number=draft.number,
+        request_id=request_id,
+        template_id=template.id,
+        request_json=json.dumps({"arca": arca_request, "printed": printed}, ensure_ascii=False),
+        state="pending",
+        created_at=_naive(now),
+    )
+    db.add(issuance)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        blocking = _unresolved(db, environment, draft.invoice_type, draft.point_of_sale)
+        if blocking is not None:
+            raise SequenceBlocked(blocking) from None
+        raise PreviewOutdated("Otra emisión tomó ese número o ese Id justo ahora. Revisá la vista previa de nuevo.") from None
+
+    # 2. Mark it sent. resolve() marks an unsent row not_issued with the same
+    #    condition, so only one of them can win: nothing is sent if resolve did.
+    if not _transition(db, issuance.id, ("pending",), ArcaIssuance.sent_at.is_(None), sent_at=_naive(clock())):
+        raise NotResolvable("La emisión ya no está pendiente: no se envió nada.")
+    db.refresh(issuance)
+
+    # 3. Send once, and record what came back
+    module = wsfex if draft.invoice_type == "E" else wsfe
+    answer = module.authorize(transport, environment, arca.ticket, credentials.cuit, arca_request, arca.log)
+    if answer.ticket_refused:
+        forget_ticket(db, environment, arca.service, arca.ticket)
+    _record_answer(db, issuance, answer, clock())
+
+    if issuance.state == "authorized":
+        _complete_quietly(db, storage, issuance, clock)
+    return issuance
+
+
+# --- After the CAE: the PDF and the locked invoice ----------------------------
+
+def _storage_key(issuance: ArcaIssuance) -> str:
+    return f"invoices/{issuance.created_at:%Y}/{issuance.created_at:%m}/{issuance.id}.pdf"
+
+
+def _store_pdf(storage: Storage, key: str, pdf: bytes) -> bytes:
+    """Write-once. If an earlier attempt already stored it, that copy is the one kept."""
+    try:
+        storage.put(key, pdf, PDF_TYPE)
+        return pdf
+    except StorageError:
+        if storage.exists(key):
+            return storage.get(key)
+        raise
+
+
+def complete(db: Session, storage: Storage, issuance_id: str, clock: Clock = _utc_now) -> ArcaIssuance:
+    """The PDF and the locked invoice of an authorized issuance, if they don't exist yet. Idempotent."""
+    issuance = db.get(ArcaIssuance, issuance_id)
+    if issuance is None:
+        raise NotFound("No existe esa emisión.")
+    if issuance.state != "authorized":
+        raise NotResolvable("Solo una factura autorizada por ARCA tiene PDF.")
+    if issuance.invoice_id is not None:
+        return issuance
+
+    document = _printed_document(issuance)
+    key = _storage_key(issuance)
+    pdf = _store_pdf(storage, key, render_invoice(document))
+    now = _naive(clock())
+    stored_file = StoredFile(
+        id=str(uuid.uuid4()), relative_path=key, sha256=sha256_hex(pdf), mime_type=PDF_TYPE, byte_size=len(pdf),
+        created_at=now,
+    )
+    invoice = Invoice(
+        id=str(uuid.uuid4()),
+        status=ISSUED_STATUS,
+        uploaded_at=now,
+        locked_at=now,
+        invoice_type=document.invoice_type,
+        point_of_sale=f"{document.point_of_sale:05d}",
+        invoice_number=_number_text(document.point_of_sale, document.number),
+        issue_date=document.issue_date.isoformat(),
+        client_name=document.client_name,
+        client_tax_id=document.client_id,
+        currency=document.currency,
+        total_original=document.total,
+        total_ars=document.total_ars,
+        fx_rate=document.rate,
+        fx_date=document.issue_date.isoformat(),
+        fx_source=FX_SOURCE,
+        arca_environment=issuance.environment,
+        stored_file_id=stored_file.id,
+    )
+    db.add(stored_file)
+    db.flush()
+    db.add(invoice)
+    db.flush()
+    claimed = db.execute(
+        update(ArcaIssuance)
+        .where(ArcaIssuance.id == issuance.id, ArcaIssuance.invoice_id.is_(None))
+        .values(invoice_id=invoice.id)
+        .execution_options(synchronize_session=False)
+    ).rowcount == 1
+    if not claimed:  # another request completed it first
+        db.rollback()
+    else:
+        db.commit()
+    db.refresh(issuance)
+    return issuance
+
+
+def _complete_quietly(db: Session, storage: Storage, issuance: ArcaIssuance, clock: Clock) -> None:
+    """After a CAE, a failing PDF must not hide the authorization: it stays "falta el PDF"."""
+    try:
+        complete(db, storage, issuance.id, clock)
+    except Exception:
+        db.rollback()
+        logger.exception("Issuance %s is authorized but its PDF or invoice could not be made", issuance.id)
+    db.refresh(issuance)
+
+
+# --- Resolving an unknown result ------------------------------------------------
+
+def _resolution_json(issuance: ArcaIssuance, found: FoundInvoice | None, **facts) -> str:
+    previous = json.loads(issuance.arca_result_json) if issuance.arca_result_json else {}
+    previous.setdefault("resolutions", []).append({
+        "found": found.raw if found else None,
+        "found_fields": found.fields if found else None,
+        **facts,
+    })
+    return json.dumps(previous, ensure_ascii=False, default=str)
+
+
+def resolve(
+    db: Session, transport: ArcaTransport, credentials: ArcaCredentials, storage: Storage, issuance_id: str,
+    clock: Clock = _utc_now,
+) -> ArcaIssuance:
+    """Ask ARCA whether the invoice of an unresolved issuance exists. Only when the user asks."""
+    issuance = db.get(ArcaIssuance, issuance_id)
+    if issuance is None:
+        raise NotFound("No existe esa emisión.")
+    if issuance.state not in UNRESOLVED_STATES:
+        raise NotResolvable("Esta emisión ya está resuelta.")
+    environment = Environment(issuance.environment)
+    refuse_production(environment)
+    now = clock()
+    since = issuance.sent_at or issuance.created_at
+    if _naive(now) - since < RESOLVE_WAIT:
+        raise NotResolvable("ARCA puede estar procesándola todavía. Esperá un par de minutos y consultá de nuevo.")
+
+    if issuance.state == "pending" and issuance.sent_at is None:
+        # Never sent. The sender sets sent_at with the same condition, so if it
+        # got there first, this changes nothing and the row stays pending.
+        _transition(
+            db, issuance.id, ("pending",), ArcaIssuance.sent_at.is_(None), state="not_issued", resolved_at=_naive(now),
+            error_code="not_sent", error_message="La solicitud nunca se envió a ARCA.",
+        )
+        db.refresh(issuance)
+        return issuance
+
+    arca = _Arca(db, transport, credentials, environment, issuance.invoice_type)
+    module = wsfex if issuance.invoice_type == "E" else wsfe
+    sent = json.loads(issuance.request_json)["arca"]
+    found = arca.ask(module.find, issuance.point_of_sale, issuance.number)
+    last = arca.last_number(issuance.point_of_sale)
+    facts: dict[str, Any] = {"asked_at": _naive(now).isoformat(), "last_number": last}
+    if issuance.invoice_type == "E":
+        facts["last_request_id"] = arca.ask(wsfex.last_request_id)  # information only: rejected Ids count too
+    result_json = _resolution_json(issuance, found, **facts)
+
+    if found is not None and found.fields == module.expected(sent) and found.cae:
+        _transition(
+            db, issuance.id, UNRESOLVED_STATES, state="authorized", cae=found.cae,
+            cae_due_date=found.cae_due_date.isoformat() if found.cae_due_date else None,
+            arca_result_json=result_json, resolved_at=_naive(now), error_code=None, error_message=None,
+        )
+        db.refresh(issuance)
+        _complete_quietly(db, storage, issuance, clock)
+    elif found is None and last < issuance.number:
+        _transition(
+            db, issuance.id, UNRESOLVED_STATES, state="not_issued", arca_result_json=result_json,
+            resolved_at=_naive(now), error_code="not_found",
+            error_message="ARCA no tiene esta factura: el número quedó libre.",
+        )
+    else:
+        _transition(
+            db, issuance.id, UNRESOLVED_STATES, state="conflict", arca_result_json=result_json,
+            error_code="mismatch" if found else "number_used",
+            error_message=(
+                "ARCA tiene una factura con este número, pero no coincide con la que Tevildo envió."
+                if found else "ARCA ya usó este número, pero no encuentra la factura."
+            ),
+        )
+    db.refresh(issuance)
+    return issuance
+
+
+def dismiss(db: Session, issuance_id: str, note: str, clock: Clock = _utc_now) -> ArcaIssuance:
+    """A person decided the conflicting invoice isn't Tevildo's: frees the sequence, keeping why."""
+    issuance = db.get(ArcaIssuance, issuance_id)
+    if issuance is None:
+        raise NotFound("No existe esa emisión.")
+    if issuance.state != "conflict":
+        raise NotResolvable("Solo se puede descartar una emisión en conflicto.")
+    note = note.strip()
+    if len(note) < MIN_NOTE_LENGTH:
+        raise IssueRefused(f"Explicá por qué la descartás (al menos {MIN_NOTE_LENGTH} caracteres).")
+    _transition(
+        db, issuance.id, ("conflict",), state="not_issued", resolution_note=note, resolved_at=_naive(clock()),
+    )
+    db.refresh(issuance)
+    return issuance
+
+
+def list_issuances(db: Session) -> list[ArcaIssuance]:
+    """Unresolved first (they block a sequence), then the newest."""
+    rows = list(db.scalars(select(ArcaIssuance).order_by(ArcaIssuance.created_at.desc())))
+    return sorted(rows, key=lambda row: row.state not in UNRESOLVED_STATES)

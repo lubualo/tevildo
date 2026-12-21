@@ -55,10 +55,10 @@ class UploadResponse(BaseModel):
     uploaded_at: datetime
     file: FileInfo
 
-# Upper bounds mirror the DB column precision (Numeric(12,2) / Numeric(10,4)):
+# Upper bounds mirror the DB column precision (Numeric(12,2) / Numeric(12,6)):
 # without them Postgres raises "numeric field overflow" (a 500) instead of a 422.
 MAX_AMOUNT = 9_999_999_999.99
-MAX_FX_RATE = 999_999.9999
+MAX_FX_RATE = 999_999.999999
 ISO_DATE = r"^\d{4}-\d{2}-\d{2}$"
 
 

@@ -28,10 +28,11 @@ erDiagram
 
   ARCA_ACCESS_TICKET
 
-  INVOICE_TEMPLATE
+  INVOICE_TEMPLATE ||--o{ ARCA_ISSUANCE : "template_id"
+  ARCA_ISSUANCE |o--o| INVOICE : "invoice_id"
 ```
 
-`fx_reference_rate`, `arca_request_log`, `arca_access_ticket` and `invoice_template` stand alone: no invoice references them.
+`fx_reference_rate`, `arca_request_log` and `arca_access_ticket` stand alone: no invoice references them.
 
 ---
 
@@ -64,12 +65,13 @@ Represents one issued invoice and its immutable tax snapshot.
 - Audit-safe persistence
 
 **Key fields**
-- Identity & lifecycle: `id`, `status`, `uploaded_at`, `parsed_at`, `locked_at`
+- Identity & lifecycle: `id`, `status` (`UPLOADED`, `PARSED`, `NEEDS_REVIEW`, or `ISSUED` for one issued through ARCA), `uploaded_at`, `parsed_at`, `locked_at`
 - Invoice identity: `invoice_type`, `point_of_sale`, `invoice_number`
 - Dates: `issue_date`
 - Client snapshot: `client_name`, `client_tax_id`
 - Amounts: `currency`, `total_original`, `total_ars`
-- FX snapshot: `fx_rate`, `fx_date`, `fx_source`
+- FX snapshot: `fx_rate` (`NUMERIC(12,6)`: ARCA's rates carry up to 6 decimals), `fx_date`, `fx_source` (`ARCA` when issued through ARCA: the rate declared on the invoice)
+- `arca_environment` – `homologacion` or `produccion` for an invoice issued through ARCA, `NULL` for an uploaded one. Test invoices are not filtered out of the totals
 - Relations:
   - `stored_file_id`
   - `category_version_id`
@@ -253,6 +255,23 @@ No exchange rate: it is chosen when issuing.
 
 ---
 
+### 2.13 `arca_issuance`
+Every attempt to issue an invoice through ARCA (Phase 8), written **before** the request is sent ("about to issue number N") and never deleted. The protocol is in ARCHITECTURE.md ("Issuing an invoice").
+
+**Key fields**
+- `id`, `environment`, `invoice_type` (`E` / `C`), `point_of_sale`, `number` (`BIGINT`)
+- `request_id` – the WSFEX request Id (`BIGINT`), E only; never reused
+- `template_id` – the template it came from
+- `request_json` – `{"arca": the exact fields sent, without the credentials, "printed": what the PDF shows}`
+- `state` – `pending` (recorded, maybe sent), `authorized`, `rejected`, `unknown` (sent, answer unknown), `conflict` (ARCA has something else under this number), `not_issued`
+- `cae`, `cae_due_date` (ISO date)
+- `arca_result_json` – ARCA's answer and observations, plus every later check (`resolutions`)
+- `error_code`, `error_message`, `resolution_note` (why a person dismissed a conflict)
+- `invoice_id` – the invoice it created, once authorized and its PDF stored
+- `created_at`, `sent_at`, `resolved_at` (naive UTC)
+
+---
+
 ## 3. Indexes & Constraints (high-level)
 
 - Index on `invoice.issue_date` for time-based reports
@@ -264,6 +283,8 @@ No exchange rate: it is chosen when issuing.
 - Unique `uq_arca_access_ticket_service` on `arca_access_ticket` (`environment`, `service`)
 - Unique `uq_fx_reference_quote` on `fx_reference_rate` (`source`, `kind`, `quoted_at`)
 - Unique `uq_invoice_template_active_name` on `invoice_template` (`name`) where `archived_at IS NULL`; `CHECK`s on its type, currency per type, punto de venta, amount, payment days and service period
+- `arca_issuance`: unique `uq_arca_issuance_unresolved` (`environment`, `invoice_type`, `point_of_sale`) where `state` is `pending`, `unknown` or `conflict` (one unresolved issuance blocks its sequence); unique `uq_arca_issuance_authorized_number` (+ `number`) where `state = 'authorized'`; unique `uq_arca_issuance_request_id` (`environment`, `request_id`); unique `invoice_id`; `CHECK`s on state, type, environment, number, `request_id` only and always for E, and `invoice_id` only when authorized
+- `CHECK` `valid_invoice_arca_environment` on `invoice.arca_environment`
 
 ---
 

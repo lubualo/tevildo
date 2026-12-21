@@ -69,7 +69,7 @@ def test_invoice_update_rejects_bad_input(client, invoice_id, payload):
 def test_invoice_update_accepts_max_values(client, invoice_id):
     resp = client.put(f"/api/invoices/{invoice_id}", json={
         "total_ars": 9_999_999_999.99,
-        "fx_rate": 999_999.9999,
+        "fx_rate": 999_999.999999,
         "issue_date": "2025-06-30",
         "client_name": "  Trimmed Client  ",
     })

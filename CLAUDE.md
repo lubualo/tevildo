@@ -117,6 +117,7 @@ The browser only talks to the Next.js origin. `/api/*` is proxied to FastAPI by 
 1. `UPLOADED` - PDF received, no parsing yet
 2. `PARSED` - Successfully parsed by automated system
 3. `NEEDS_REVIEW` - Parsing ambiguous or missing fields, requires manual review
+4. `ISSUED` - Issued through ARCA by Tevildo (Phase 8): created already locked, `fx_source = "ARCA"`, `arca_environment` set
 
 Locking (`locked_at`) is separate from status and is irreversible: a locked invoice can't be updated or deleted. Only complete invoices can be locked (`services/invoice_rules.py`: issue date, type, number, currency, ARS total; plus original total and FX rate for foreign currency). API responses expose `missing_lock_fields` so the UI shows the same rule.
 
@@ -143,7 +144,9 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - `services/monotributo_status.py` - Windows judged against the category tables (exclusion vs K, projected category, annualization, headroom); used by the usage endpoint, exports, `copy_data` and `verify_deployment`
 - `services/excel_report.py`, `services/zip_export.py` - Accountant exports
 - `services/fx_reference.py` - Dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos fallback), stored append-only in `fx_reference_rate`. **Display only**: never feeds invoices, windows or exports (DATA_MODEL.md §11)
-- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate), `credentials.py` (certificate + key, checked together), `soap.py` (zeep over `transport.py`, WSDLs in `wsdl/`), `wsaa.py` (signed login), `tickets.py` (the current access ticket, one login at a time), `wsfe.py` / `wsfex.py` (Factura C / E), `last_numbers.py`, `codes.py` (ARCA's code lists, kept in `codes.json`). Homologación only (`ACTIVE_ENVIRONMENT`)
+- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate), `credentials.py` (certificate + key, checked together), `soap.py` (zeep over `transport.py`, WSDLs in `wsdl/`), `wsaa.py` (signed login), `tickets.py` (the current access ticket, one login at a time), `wsfe.py` / `wsfex.py` (Factura C / E: build, send, judge, find, ARCA's rate), `authorization.py` (authorized / rejected / unknown), `environment.py` (`ACTIVE_ENVIRONMENT`; PRODUCCION refused), `issuance.py` (preview, issue, resolve, dismiss, complete; protocol in ARCHITECTURE.md "Issuing an invoice"), `last_numbers.py`, `codes.py` (ARCA's code lists, kept in `codes.json`). Homologación only
+- `services/issue_check.py` - Monotributo check before issuing (rolling total with the new invoice vs K, projected category)
+- `services/invoice_pdf.py` - PDF of an issued invoice (reportlab, deterministic) with ARCA's QR code
 - `services/templates.py` - Invoice template rules (which client fields E and C need); templates are archived, never deleted
 - `app/auth.py` - Credential check (argon2), signed session cookie (itsdangerous)
 
@@ -191,7 +194,7 @@ tevildo/
 │   └── e2e/                  # Playwright specs (make e2e)
 ├── backend/
 │   ├── app/
-│   │   ├── api/              # FastAPI routers (arca, auth, fx, invoices, monotributo, reports, settings, templates)
+│   │   ├── api/              # FastAPI routers (arca, auth, fx, invoices, issuance, monotributo, reports, settings, templates)
 │   │   ├── models/           # SQLAlchemy ORM models
 │   │   ├── services/         # Parsing, storage, ARCA, exports
 │   │   ├── auth.py           # Session + credential logic

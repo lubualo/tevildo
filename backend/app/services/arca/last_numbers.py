@@ -12,13 +12,11 @@ from sqlalchemy.orm import Session
 
 from app.services.arca import wsfe, wsfex
 from app.services.arca.credentials import ArcaCredentials
+from app.services.arca.environment import ACTIVE_ENVIRONMENT
 from app.services.arca.errors import ArcaError, ArcaRejected
 from app.services.arca.request_log import record_calls
 from app.services.arca.tickets import forget_ticket, get_ticket
-from app.services.arca.transport import ArcaTransport, Environment, Service
-
-# Phase 7 works against ARCA's test environment only; production is Phase 9
-ACTIVE_ENVIRONMENT = Environment.HOMOLOGACION
+from app.services.arca.transport import ArcaTransport, Service
 
 
 class InvoiceType(StrEnum):

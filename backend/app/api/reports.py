@@ -5,12 +5,16 @@ Generates downloadable reports for accountants. The Excel and the accountant
 ZIP cover the locked invoices of the Monotributo windows, computed by the
 same service as the dashboard (services/monotributo_status.py).
 """
+import re
+import unicodedata
+
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.invoice import Invoice
+from app.models.arca_issuance import ArcaIssuance
 from app.models.invoice_template import InvoiceTemplate
 from app.models.settings import UserSettings
 from app.models.stored_file import StoredFile
@@ -24,7 +28,10 @@ router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
 def _company_slug(company_name: str | None) -> str:
-    return (company_name or "tevildo").lower().replace(" ", "-")
+    """ASCII only: a header can't carry "Pérez" (latin-1 at best), so accents are dropped."""
+    ascii_name = unicodedata.normalize("NFKD", company_name or "").encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
+    return slug or "tevildo"
 
 
 def _accountant_export(db: Session) -> tuple[MonotributoStatus, list[Invoice]]:
@@ -128,6 +135,7 @@ async def export_full_backup(
         storage=storage,
         today=today,
         templates=db.query(InvoiceTemplate).order_by(InvoiceTemplate.created_at).all(),
+        issuances=db.query(ArcaIssuance).order_by(ArcaIssuance.created_at).all(),
     ).generate()
 
     company_name = user_settings.company_name if user_settings else None

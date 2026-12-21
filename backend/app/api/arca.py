@@ -94,7 +94,7 @@ def _utc_iso(moment: datetime) -> str:
     return moment.isoformat().replace("+00:00", "Z")
 
 
-def _require_enabled() -> None:
+def require_enabled() -> None:
     if not settings.arca_enabled:
         raise HTTPException(status_code=503, detail="La conexión con ARCA está desactivada en este servidor.")
 
@@ -111,7 +111,15 @@ def _credentials_state() -> tuple[CredentialsState, ArcaCredentials | None]:
     return (CredentialsState.EXPIRED if expired else CredentialsState.READY), credentials
 
 
-def _problem(error: ArcaError) -> str:
+def ready_credentials() -> ArcaCredentials:
+    """The certificate to talk to ARCA with, or 503 when there is no usable one."""
+    state, credentials = _credentials_state()
+    if state is not CredentialsState.READY or credentials is None:
+        raise HTTPException(status_code=503, detail="Falta un certificado de ARCA válido en este servidor.")
+    return credentials
+
+
+def problem_text(error: ArcaError) -> str:
     if isinstance(error, ArcaUnavailable):
         return _PROBLEMS[error.outcome]
     if isinstance(error, ArcaRejected):
@@ -135,7 +143,7 @@ def _to_response(check: ServiceHealth) -> ArcaServiceCheck:
 def check_connection(
     db: Session = Depends(get_db), transport: ArcaTransport = Depends(get_arca_transport)
 ) -> ArcaCheckResponse:
-    _require_enabled()
+    require_enabled()
     checked_at = datetime.now(timezone.utc)
     checks = check_arca(db, transport)
     return ArcaCheckResponse(
@@ -160,17 +168,15 @@ def get_last_numbers(
     db: Session = Depends(get_db),
     transport: ArcaTransport = Depends(get_arca_transport),
 ) -> LastNumbersResponse:
-    _require_enabled()
-    state, credentials = _credentials_state()
-    if state is not CredentialsState.READY or credentials is None:
-        raise HTTPException(status_code=503, detail="Falta un certificado de ARCA válido en este servidor.")
+    require_enabled()
+    credentials = ready_credentials()
     return LastNumbersResponse(
         point_of_sale=body.point_of_sale,
         results=[
             LastNumberResponse(
                 invoice_type=result.invoice_type,
                 number=result.number,
-                problem=_problem(result.error) if result.error else None,
+                problem=problem_text(result.error) if result.error else None,
             )
             for result in last_numbers(db, transport, credentials, body.point_of_sale)
         ],
