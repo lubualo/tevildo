@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, make_engine
 from app.models import (
     ArcaAccessTicket,
+    ArcaIssuance,
     ArcaRequestLog,
     FxReferenceRate,
     Invoice,
@@ -122,11 +123,18 @@ def seeded(dbs, src_storage):
         s.add(UserSettings(id=str(uuid.uuid4()), company_name="Test", current_category="A",
                            income_type="services", issuer_address="Calle 1, CABA", gross_income_id="901-1",
                            created_at=datetime(2026, 8, 1), updated_at=datetime(2026, 8, 1)))
-        s.add(InvoiceTemplate(id=str(uuid.uuid4()), name="Acme", invoice_type="E", point_of_sale=4,
-                              client_name="Acme Inc.", client_address="1 Main St", client_country=212,
-                              client_tax_id="12-3456789", language=2, currency="USD", description="Services",
-                              amount=Decimal("4500.00"), payment_days=10, service_period="previous_month",
-                              created_at=datetime(2026, 11, 1), updated_at=datetime(2026, 11, 2)))
+        template = InvoiceTemplate(id=str(uuid.uuid4()), name="Acme", invoice_type="E", point_of_sale=4,
+                                   client_name="Acme Inc.", client_address="1 Main St", client_country=212,
+                                   client_tax_id="12-3456789", language=2, currency="USD", description="Services",
+                                   amount=Decimal("4500.00"), payment_days=10, service_period="previous_month",
+                                   created_at=datetime(2026, 11, 1), updated_at=datetime(2026, 11, 2))
+        s.add(template)
+        s.flush()
+        s.add(ArcaIssuance(id=str(uuid.uuid4()), environment="homologacion", invoice_type="E", point_of_sale=4,
+                           number=1, request_id=1, template_id=template.id, request_json='{"arca": {}, "printed": {}}',
+                           state="rejected", error_code="1500", error_message="Fecha_cbte",
+                           created_at=datetime(2026, 12, 1, 10, 0), sent_at=datetime(2026, 12, 1, 10, 0, 1),
+                           resolved_at=datetime(2026, 12, 1, 10, 0, 2)))
         recent = _add_invoice(s, src_storage, "00002-00000011")
         _add_invoice(s, src_storage, "00002-00000001", issue_date=OLD, total_ars="1000.50")
         _add_invoice(s, src_storage, "00002-00000012", locked=False)

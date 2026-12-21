@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app.settings import settings
 from app.auth import check_auth_config, require_session
-from app.api import arca, auth, fx, invoices, monotributo, settings as settings_api, reports, templates
+from app.api import arca, auth, fx, invoices, issuance, monotributo, settings as settings_api, reports, templates
 
 # Refuse to start without valid auth configuration (fail fast on cold start).
 check_auth_config()
@@ -90,6 +90,7 @@ app.include_router(reports.router, dependencies=protected)
 app.include_router(fx.router, dependencies=protected)
 app.include_router(arca.router, dependencies=protected)
 app.include_router(templates.router, dependencies=protected)
+app.include_router(issuance.router, dependencies=protected)
 
 @app.get("/")
 async def root():

@@ -133,7 +133,7 @@ class ExcelReportGenerator:
                 cell = ws.cell(row=row_num, column=col, value=value)
                 cell.border = self.thin_border
             ws.cell(row=row_num, column=7).number_format = self.currency_format
-            ws.cell(row=row_num, column=8).number_format = '#,##0.0000'
+            ws.cell(row=row_num, column=8).number_format = '#,##0.0000##'  # up to the 6 decimals ARCA takes
             ws.cell(row=row_num, column=9).number_format = self.currency_format
 
         widths = [12, 20, 8, 30, 15, 10, 18, 12, 18, 12, 16, 14]

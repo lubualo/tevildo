@@ -2,7 +2,7 @@
 Invoice models - core business entities.
 """
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, Numeric, DateTime, ForeignKey, Text
+from sqlalchemy import CheckConstraint, Column, String, Integer, Numeric, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -21,7 +21,7 @@ class Invoice(Base):
     id = Column(String, primary_key=True)  # UUID as TEXT
 
     # Lifecycle
-    status = Column(String, nullable=False)  # UPLOADED, PARSED, NEEDS_REVIEW
+    status = Column(String, nullable=False)  # UPLOADED, PARSED, NEEDS_REVIEW (uploads); ISSUED (by Tevildo through ARCA)
     uploaded_at = Column(
         DateTime,
         nullable=False,
@@ -48,9 +48,15 @@ class Invoice(Base):
     total_ars = Column(Numeric(precision=12, scale=2), nullable=True)  # Always in ARS
 
     # FX snapshot (exchange rate at invoice time)
-    fx_rate = Column(Numeric(precision=10, scale=4), nullable=True)
+    # Up to 6 decimals: ARCA takes rates with 6 (Moneda_ctz), and an issued
+    # invoice keeps exactly the rate it declared
+    fx_rate = Column(Numeric(precision=12, scale=6), nullable=True)
     fx_date = Column(String, nullable=True)  # ISO-8601: YYYY-MM-DD
     fx_source = Column(String, nullable=True)  # e.g., "Banco Central", "Manual"
+
+    # ARCA environment of an invoice Tevildo issued ("homologacion" invoices are
+    # tests without fiscal value); NULL for uploaded invoices
+    arca_environment = Column(String, nullable=True)
 
     # Optional metadata
     notes = Column(Text, nullable=True)
@@ -79,6 +85,13 @@ class Invoice(Base):
         "Tag",
         secondary="invoice_tag",  # Join table
         back_populates="invoices"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "arca_environment IS NULL OR arca_environment IN ('homologacion', 'produccion')",
+            name="valid_invoice_arca_environment",
+        ),
     )
 
     def __repr__(self):

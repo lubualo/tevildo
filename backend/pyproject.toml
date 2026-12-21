@@ -39,6 +39,8 @@ dependencies = [
     # ARCA web services: SOAP messages, and signing the login request
     "zeep==5.0.0",
     "cryptography==51.0.1",
+    # Invoice PDFs Tevildo issues (layout and the ARCA QR code)
+    "reportlab==5.1.3",
 ]
 
 [dependency-groups]

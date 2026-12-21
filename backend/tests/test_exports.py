@@ -155,7 +155,7 @@ def test_accountant_zip_aborts_on_hash_mismatch(tmp_path):
 
 def test_backup_with_no_invoices(tmp_path):
     out = BackupExportGenerator([], {}, None, LocalStorage(tmp_path), TODAY).generate()
-    assert _names(out) == {"data/invoices.json", "data/templates.json", "README.txt"}
+    assert _names(out) == {"data/invoices.json", "data/templates.json", "data/arca_issuances.json", "README.txt"}
     assert json.loads(_read(out, "data/invoices.json")) == []
 
 
@@ -270,3 +270,13 @@ def test_tampered_pdf_fails_the_export_with_a_generic_error(client, db_session):
         assert resp.status_code == 500, path
         assert resp.json() == {"detail": "Internal server error"}
         assert sf.relative_path not in resp.text
+
+
+@pytest.mark.parametrize("name, slug", [
+    ("Ana Pérez", "ana-perez"), ("Muñoz & Cía S.A.", "munoz-cia-s-a"), (None, "tevildo"), ("—", "tevildo"),
+])
+def test_export_filenames_are_ascii(name, slug):
+    """A header carries latin-1 at best: an accent in the company name used to break the download."""
+    from app.api.reports import _company_slug
+
+    assert _company_slug(name) == slug

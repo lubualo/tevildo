@@ -289,6 +289,10 @@ Ajustes → "Conexión con ARCA" → "Probar conexión" asks ARCA's services, te
 
 Below it, "Últimas facturas en ARCA de prueba" says until when the certificate works. With a punto de venta, "Consultar" logs in to ARCA's test environment and shows the last Factura E and Factura C numbers it authorized. The first time is slow (a login per service); after that the access tickets last about 12 hours. If ARCA says it gave an access very recently, wait 10 minutes: repeating sooner doesn't help.
 
+### Issuing invoices (test environment only)
+
+`/api/issuance` issues Factura E and C in ARCA's test environment from a template (the screens come in Phase 8 step 3). It needs `ARCA_ENABLED` and the certificate; the code refuses ARCA's real environment until Phase 9, so production, which has no certificate, can't issue anything. Each issued invoice is saved locked, with its PDF marked "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", and counts in the totals. If an issue ends without an answer, its sequence stays blocked until "Consultar a ARCA" settles it: never issue the same invoice again from ARCA's website meanwhile.
+
 ### Against the local data: `make verify-prod`
 
 After the data copy, compare the deployment with the local database over HTTPS:
@@ -302,6 +306,6 @@ make verify-prod url=https://tevildo.vercel.app user=<production username>
 - **signed in:** the same invoices with identical fields (amounts, FX snapshot, lock timestamps), every PDF downloaded and matched against its SHA-256, the Monotributo status computed locally by the same service and compared field by field (every window's totals, counts and pending invoices, exclusion vs K, the recategorization projections, the activity start date), the current category table, the Excel summary blocks, and the accountant ZIP (the windows' locked invoices) and backup exports (same PDFs, none listed as missing);
 - **after logout:** the session no longer works.
 
-It exits non-zero on any difference. Settings are part of the status, so set the same activity start date (Settings) on both sides first. The usage endpoint (which creates the settings row) is only called once the invoices match, so running it too early can't block the copy.
+It exits non-zero on any difference. Test invoices issued locally (Phase 8) exist only locally, so once there are any, the invoices and totals differ from production by exactly those. Settings are part of the status, so set the same activity start date (Settings) on both sides first. The usage endpoint (which creates the settings row) is only called once the invoices match, so running it too early can't block the copy.
 
 Production's domain isn't behind Vercel's login (Standard Protection covers previews and deployment URLs only), so it works there directly. Previews are: to check one, enable "Protection Bypass for Automation" in the project settings and export the secret as `VERCEL_AUTOMATION_BYPASS_SECRET` before running it; the script sends it as the `x-vercel-protection-bypass` header.

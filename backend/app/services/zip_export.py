@@ -17,6 +17,7 @@ from io import BytesIO
 from typing import List
 
 from app.models.invoice import Invoice
+from app.models.arca_issuance import ArcaIssuance
 from app.models.invoice_template import InvoiceTemplate
 from app.models.settings import UserSettings
 from app.models.stored_file import StoredFile
@@ -150,6 +151,7 @@ class BackupExportGenerator:
         storage: Storage,
         today: date,
         templates: List[InvoiceTemplate] = (),
+        issuances: List[ArcaIssuance] = (),
     ):
         self.invoices = invoices
         self.stored_files = stored_files
@@ -157,6 +159,7 @@ class BackupExportGenerator:
         self.storage = storage
         self.today = today
         self.templates = templates
+        self.issuances = issuances
         self.missing: list[MissingPdf] = []
 
     def generate(self) -> BytesIO:
@@ -186,6 +189,9 @@ class BackupExportGenerator:
                 zf.writestr("data/settings.json", json.dumps(settings_data, indent=2))
 
             zf.writestr("data/templates.json", json.dumps([self._template_data(t) for t in self.templates], indent=2))
+            zf.writestr(
+                "data/arca_issuances.json", json.dumps([self._issuance_data(i) for i in self.issuances], indent=2)
+            )
 
             zf.writestr("README.txt", self._generate_readme())
 
@@ -207,6 +213,8 @@ class BackupExportGenerator:
             "total_ars": _money(inv.total_ars),
             "fx_rate": _money(inv.fx_rate),
             "fx_date": inv.fx_date,
+            "fx_source": inv.fx_source,
+            "arca_environment": inv.arca_environment,
             "locked_at": inv.locked_at.isoformat() if inv.locked_at else None,
             "uploaded_at": inv.uploaded_at.isoformat() if inv.uploaded_at else None,
         }
@@ -217,6 +225,14 @@ class BackupExportGenerator:
         # Exact strings: a float could change the amount
         data["amount"] = f"{template.amount:.2f}" if template.amount is not None else None
         for name in ("created_at", "updated_at", "archived_at"):
+            data[name] = data[name].isoformat() if data[name] else None
+        return data
+
+    @staticmethod
+    def _issuance_data(issuance: ArcaIssuance) -> dict:
+        """Every column; the request and ARCA's answer stay the JSON text they were stored as."""
+        data = {column.name: getattr(issuance, column.name) for column in ArcaIssuance.__table__.columns}
+        for name in ("created_at", "sent_at", "resolved_at"):
             data[name] = data[name].isoformat() if data[name] else None
         return data
 
@@ -234,6 +250,7 @@ Contents:
 - data/invoices.json - Invoice data export
 - data/settings.json - User settings
 - data/templates.json - Invoice templates (archived ones included)
+- data/arca_issuances.json - Every attempt to issue an invoice through ARCA (requests and answers)
 {missing_pdfs_section(self.missing)}
 To restore: Import the JSON files and copy PDFs to the data directory.
 """

@@ -177,12 +177,14 @@ Once an invoice is **locked**:
 
 This is why invoices store:
 - `total_ars`
-- `fx_rate`, `fx_date`, `fx_source`
+- `fx_rate`, `fx_date`, `fx_source` (for an invoice issued through ARCA: the rate declared to ARCA, `NUMERIC(12,6)` so all its decimals fit, and `fx_source = ARCA`)
 - `category_version_id` (not set in practice: the table is looked up by issue date, see section 7)
 
 Even if regulations or FX providers change later, **historic reports remain correct**.
 
 The US$ figures of the ARS/US$ switch are not part of this snapshot: see section 11.
+
+An invoice issued through ARCA (Phase 8) is created already locked, from what ARCA authorized. Its `arca_issuance` row keeps the exact request and answer, so the invoice and its PDF can be explained and rebuilt. Test invoices (`arca_environment = homologacion`) count in the totals like any other: real data lives only in production.
 
 ---
 

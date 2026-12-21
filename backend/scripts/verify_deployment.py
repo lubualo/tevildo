@@ -54,7 +54,7 @@ INVOICE_FIELDS = (
     "status", "issue_date", "invoice_type", "invoice_number", "client_name", "client_tax_id",
     "currency", "fx_date", "fx_source", "notes",
 )
-INVOICE_MONEY = {"total_original": 2, "total_ars": 2, "fx_rate": 4}
+INVOICE_MONEY = {"total_original": 2, "total_ars": 2, "fx_rate": 6}
 CENTS = Decimal("0.01")
 SIGNED_OUT_API = ("/api/invoices", "/api/reports/backup", "/api/monotributo/usage")
 SIGNED_OUT_PAGES = ("/", "/invoices", "/settings")

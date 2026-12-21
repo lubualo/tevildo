@@ -1,0 +1,116 @@
+"""
+What issuing an invoice would do to the Monotributo figures (the issue preview).
+
+The candidate invoice is added as if it were locked, and so is every pending
+invoice that has an ARS amount: the projection is pessimistic, like the
+windows (services/windows.py). Two questions:
+
+- Exclusión: would the rolling total pass K? It is judged at the candidate's
+  own date (art. 20 a: at each new income) and at today's, against the table
+  in force on each day. Passing K needs an explicit acknowledgement to issue.
+- Recategorización: which category does the current semester window project,
+  before and after? Information only.
+
+Pure on top of build_status(); load_issue_check() reads what it needs.
+"""
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from types import SimpleNamespace
+
+from sqlalchemy.orm import Session
+
+from app.services.monotributo_status import (
+    CategoryTable,
+    ExclusionLevel,
+    InvoiceRecord,
+    Profile,
+    build_status,
+    exclusion_level,
+    load_invoices,
+    load_profile,
+    load_tables,
+    percent,
+    table_at,
+)
+from app.services.windows import exclusion_window, window_totals
+
+CANDIDATE_LABEL = "(esta factura)"
+
+
+@dataclass(frozen=True)
+class IssueCheck:
+    judged: bool  # False: no category table in force (load the categories first)
+    limit_k: Decimal | None
+    total_before: Decimal  # rolling exclusion total today, pending counted
+    total_after: Decimal
+    percent_before: Decimal | None
+    percent_after: Decimal | None
+    level_after: ExclusionLevel | None
+    exceeds_k: bool  # issuing needs an explicit acknowledgement
+    category_before: str | None  # projected by the current recategorization window
+    category_after: str | None
+
+
+def _pessimistic(invoices: list[InvoiceRecord], locked_at: datetime) -> list:
+    """Every invoice with an ARS amount counted as if locked."""
+    return [
+        SimpleNamespace(
+            issue_date=inv.issue_date, total_ars=inv.total_ars, invoice_number=inv.invoice_number,
+            locked_at=inv.locked_at or (locked_at if inv.total_ars is not None else None),
+        )
+        for inv in invoices
+    ]
+
+
+def _rolling(records: list, on: date) -> Decimal:
+    return window_totals(exclusion_window(on), records).locked_total
+
+
+def _passes_k(records: list, tables: list[CategoryTable], on: date) -> bool:
+    table = table_at(tables, on)
+    return table is not None and _rolling(records, on) > table.limit_k
+
+
+def check_issue(
+    today: date,
+    profile: Profile,
+    invoices: list[InvoiceRecord],
+    tables: list[CategoryTable],
+    issue_date: date,
+    total_ars: Decimal,
+    now: datetime,
+) -> IssueCheck:
+    before = _pessimistic(invoices, now)
+    candidate = SimpleNamespace(
+        issue_date=issue_date.isoformat(), total_ars=total_ars, invoice_number=CANDIDATE_LABEL, locked_at=now
+    )
+    after = [*before, candidate]
+    status_before = build_status(today, profile, before, tables)
+    status_after = build_status(today, profile, after, tables)
+    table = table_at(tables, today)
+    total_before, total_after = _rolling(before, today), _rolling(after, today)
+
+    def projected(status) -> str | None:
+        check = status.current_recategorization
+        return check.projected_category if check.applies else None
+
+    return IssueCheck(
+        judged=table is not None,
+        limit_k=table.limit_k if table else None,
+        total_before=total_before,
+        total_after=total_after,
+        percent_before=percent(total_before, table.limit_k) if table else None,
+        percent_after=percent(total_after, table.limit_k) if table else None,
+        level_after=exclusion_level(percent(total_after, table.limit_k)) if table else None,
+        exceeds_k=any(_passes_k(after, tables, on) for on in {issue_date, today}),
+        category_before=projected(status_before),
+        category_after=projected(status_after),
+    )
+
+
+def load_issue_check(db: Session, today: date, issue_date: date, total_ars: Decimal, now: datetime) -> IssueCheck:
+    profile = load_profile(db)
+    return check_issue(
+        today, profile, load_invoices(db), load_tables(db, profile.income_type), issue_date, total_ars, now
+    )

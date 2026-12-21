@@ -389,14 +389,17 @@ Decided 2026-12-20: homologación only, in three steps (PRs). Puntos de venta in
 - [x] Duplicate a template for another client (same invoice; client name, address and document start empty)
 
 ### Step 2: issuance (backend)
-- [ ] Factura E via WSFEXv1 (`FEXAuthorize`, export type = services, USD + cotización)
-- [ ] Factura C via WSFEv1 (`FECAESolicitar`, concepto = servicios, service period + due date)
-- [ ] Pre-issue Monotributo check: projected totals of both windows from Phase 6.5 vs category and K limits (warn; acknowledgement past K)
-- [ ] Before sending, record "about to issue number N" (`arca_issuance`, committed first); send once, never retry automatically
-- [ ] One unresolved issuance blocks its sequence (type + punto de venta) until resolved
-- [ ] Unknown result (timeout, no answer): ask ARCA for that invoice (`FECompConsultar` / `FEXGetCMP`, and `FEXGetLast_ID`) before anything else; never reuse a WSFEX request ID
-- [ ] PDF generation (reportlab) with mandatory ARCA QR code
-- [ ] Issued invoice created already locked; FX snapshot = rate declared to ARCA (`fx_source = "ARCA"`)
+Decided 2026-12-20, after checking the manuals (WSFEXv1 3.1.1, WSFEv1 4.8, QR spec 2025-02) and read-only calls to homologación: Factura E is always sent with `CanMisMonExt = S` (paid in USD into a USD account), and with ARCA's own rate for the business day before the invoice date (`FEXGetPARAM_Ctz`, rule 2053): shown, not editable. The invoice date is today or earlier, inside ARCA's window (E: 5 days back; C: 10 days back and not before the last C). `invoice.fx_rate` widened to `NUMERIC(12,6)` so the stored rate is exactly the declared one. A result that isn't known is settled by the invoice number, never by retrying.
+- [x] Factura E via WSFEXv1 (`FEXAuthorize`, export type = services, USD + ARCA's cotización, `Fecha_pago`)
+- [x] Factura C via WSFEv1 (`FECAESolicitar`, concepto = servicios, service period + due date, receiver's IVA condition)
+- [x] Pre-issue Monotributo check (`services/issue_check.py`): rolling total against K at the invoice date and today, pending invoices counted (pessimistic), projected category; confirming past K needs `acknowledge_k`
+- [x] Before sending, record "about to issue number N" (`arca_issuance`, committed first); only the request that sets `sent_at` sends; once, with a 60 s read timeout, never retried
+- [x] One unresolved issuance (`pending`, `unknown`, `conflict`) blocks its sequence (environment + type + punto de venta): a partial unique index
+- [x] Unknown result: "Consultar a ARCA" (`/resolve`, after 2 minutes) asks for that number (`FECompConsultar` / `FEXGetCMP`) and the last number; same invoice → authorized; not there and the number unused → not issued; anything else → conflict, left only by re-checking or by dismissing it with a note. `FEXGetLast_ID` is recorded; a WSFEX request Id is never reused (next = max(ARCA, local) + 1, unique index)
+- [x] PDF generation (reportlab, deterministic) with the ARCA QR code (`https://www.arca.gob.ar/fe/qr/`), "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL" in homologación, English for E in English
+- [x] Issued invoice created already locked (`status = ISSUED`, `arca_environment`); FX snapshot = rate declared to ARCA (`fx_source = "ARCA"`); a failed PDF keeps the CAE and `/complete` finishes it
+- [x] The code refuses PRODUCCION (`services/arca/environment.py`, tested on issue, preview, resolve and both senders); issuances and the invoice's environment in the backup and `copy_data`
+- [ ] Verify in PR 3's live run: `Cuit_pais_cliente = 0` accepted for a client abroad with only a tax ID; homologación lists no puntos de venta for web services (E 4, C 3 untested)
 
 ### Step 3: issue flow
 - [ ] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF; unknown-result screen with "Consultar a ARCA"
