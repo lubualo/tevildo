@@ -207,7 +207,7 @@ services:
 
   # Playwright runner (browser image version must match @playwright/test).
   e2e:
-    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    image: mcr.microsoft.com/playwright:v1.66.1-noble
     container_name: tevildo-e2e
     profiles: ["e2e"]
     working_dir: /app
