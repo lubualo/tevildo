@@ -115,6 +115,8 @@ export const issuanceSchema = z.object({
       /** False with "mismatch": ARCA has no invoice under that number. */
       found: z.boolean(),
       differences: z.array(z.object({ field: z.string(), sent: z.string(), found: z.string() })),
+      /** A later attempt ARCA didn't answer: the outcome above still stands. */
+      retry_failed_at: z.string().nullable(),
     })
     .nullable(),
 });

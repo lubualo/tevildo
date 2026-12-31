@@ -109,6 +109,15 @@ def _cancelled_amount(document: LockableInvoice | CancelledInvoice) -> Decimal |
     return _cents(document.total_original if foreign else document.total_ars)
 
 
+def _missing_to_compare(target: CancelledInvoice) -> list[str]:
+    """What a credit note is compared with and `target` lacks: only an invoice locked before the lock rule."""
+    missing = {name for name in ("issue_date", "invoice_type", "currency") if _blank(getattr(target, name))}
+    foreign = not _blank(target.currency) and target.currency != LOCAL_CURRENCY
+    if _cancelled_amount(target) is None:
+        missing.add("total_original" if foreign else "total_ars")
+    return [name for name in LOCK_FIELD_LABELS if name in missing]
+
+
 def link_problem(target: CancelledInvoice, already_cancelled: bool) -> str | None:
     """Why a credit note can't point at `target` (None when it can). User-facing, Spanish."""
     if target.document_kind == CREDIT_NOTE:
@@ -128,6 +137,12 @@ def credit_note_lock_problem(credit_note: LockableInvoice, target: CancelledInvo
     number = target.invoice_number or "sin número"
     if target.locked_at is None:
         return f"Bloqueá primero la factura {number}: una nota de crédito solo anula una factura bloqueada."
+    unknown = _missing_to_compare(target)
+    if unknown:
+        return (
+            f"La factura {number} está bloqueada sin {describe_missing(unknown)}: Tevildo no puede comprobar "
+            f"que esta nota de crédito la anula."
+        )
     if credit_note.invoice_type != target.invoice_type:
         return (
             f"La nota de crédito es tipo {credit_note.invoice_type} y la factura {number} es tipo "

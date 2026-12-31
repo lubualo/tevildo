@@ -497,6 +497,34 @@ def test_a_failed_read_back_keeps_the_invoice_and_can_be_repeated(db_session, ar
     assert len(arca.called("FEXAuthorize")) == 1  # verifying only reads
 
 
+def test_a_difference_stays_flagged_until_arca_shows_the_same_invoice(db_session, arca, storage, issuer, factura_e, clock):
+    """A read-back ARCA doesn't answer says nothing: it must not hide what the last answer showed."""
+    arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4600", "1191.384")
+    issued = issue(db_session, arca, storage, factura_e, clock)
+    first = service.verification_of(issued)
+    assert first["outcome"] == "mismatch" and "retry_failed_at" not in first
+
+    arca.operations["FEXGetCMP"] = requests.ReadTimeout()
+    clock.advance(minutes=5)
+    unanswered = service.verification_of(verify(db_session, arca, issued, clock))
+    assert (unanswered["outcome"], unanswered["checked_at"]) == ("mismatch", first["checked_at"])
+    assert unanswered["differences"] == first["differences"]
+    assert unanswered["retry_failed_at"] > first["checked_at"]
+
+    arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4500", "1191.384")
+    clock.advance(minutes=5)
+    answered = verify(db_session, arca, issued, clock)
+    assert service.verification_of(answered)["outcome"] == "verified"
+    assert "retry_failed_at" not in service.verification_of(answered)
+    assert [check["outcome"] for check in _checks(answered)] == ["mismatch", "failed", "verified"]
+
+    # The same the other way: a verified invoice stays verified when ARCA is silent later
+    arca.operations["FEXGetCMP"] = requests.ReadTimeout()
+    clock.advance(minutes=5)
+    silent = service.verification_of(verify(db_session, arca, issued, clock))
+    assert silent["outcome"] == "verified" and silent["retry_failed_at"]
+
+
 def test_only_an_authorized_invoice_is_read_back(db_session, arca, storage, issuer, factura_c, clock):
     arca.operations["FECAESolicitar"] = fe_authorize_answer(1, result="R", observations=((10015, "DocNro inválido"),))
     rejected = issue(db_session, arca, storage, factura_c, clock)
@@ -942,8 +970,15 @@ def test_api_shows_the_read_back_and_repeats_it(issuance_api, arca, issuer, fact
     assert check["checked_at"].endswith("Z")
 
     arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4500", "1191.384")
+    arca.operations["FEXGetCMP"] = requests.ReadTimeout()
+    unanswered = issuance_api.post(f"/api/issuance/{issued['id']}/verify").json()["verification"]
+    assert unanswered | {"retry_failed_at": None} == check  # the difference is still what is shown
+    assert unanswered["retry_failed_at"].endswith("Z")
+
+    arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4500", "1191.384")
     verified = issuance_api.post(f"/api/issuance/{issued['id']}/verify").json()["verification"]
     assert (verified["outcome"], verified["found"], verified["differences"]) == ("verified", True, [])
+    assert verified["retry_failed_at"] is None
     assert issuance_api.get(f"/api/issuance/{issued['id']}").json()["verification"] == verified
     assert issuance_api.post("/api/issuance/nope/verify").status_code == 404
     assert len(arca.called("FEXAuthorize")) == 1

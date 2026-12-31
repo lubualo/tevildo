@@ -702,11 +702,24 @@ def _with_verification(result_json: str | None, record: dict, now: datetime) -> 
 
 
 def verification_of(issuance: ArcaIssuance) -> dict | None:
-    """The last read-back of an authorized invoice, or None if ARCA was never asked."""
+    """
+    The read-back that stands for an authorized invoice, or None if ARCA was never asked.
+
+    It is the last one ARCA answered: a later attempt that got no answer does
+    not replace it (a difference stays flagged until ARCA shows the same
+    invoice) and is reported apart, as `retry_failed_at`. With no answer at
+    all, it is the last failed attempt.
+    """
     if issuance.state != "authorized" or not issuance.arca_result_json:
         return None
     checks = json.loads(issuance.arca_result_json).get("verifications")
-    return checks[-1] if checks else None
+    if not checks:
+        return None
+    newest = checks[-1]
+    answered = [check for check in checks if check["outcome"] != UNREADABLE]
+    if not answered or answered[-1] is newest:
+        return newest
+    return {**answered[-1], "retry_failed_at": newest["checked_at"]}
 
 
 def _read_back(db: Session, arca: Callable[[], _Arca], issuance: ArcaIssuance, clock: Clock) -> None:

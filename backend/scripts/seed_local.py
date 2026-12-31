@@ -91,12 +91,25 @@ def _is_empty(db: Session, model: type) -> bool:
     return db.scalar(select(func.count()).select_from(model)) == 0
 
 
+# What a person types in Ajustes (income_type has a default, so it tells nothing)
+TYPED_SETTINGS = ("company_name", "current_category", "activity_start_date", "issuer_address", "gross_income_id")
+
+
+def _never_filled(row: UserSettings) -> bool:
+    """The blank row the app creates the first time it is opened: nobody typed anything into it."""
+    return all(getattr(row, name) is None for name in TYPED_SETTINGS)
+
+
 def _seed_settings(db: Session, values: dict) -> str:
-    if not _is_empty(db, UserSettings):
+    row = db.scalars(select(UserSettings)).first()
+    if row is not None and not _never_filled(row):
         return "kept (already there)"
-    checked = SettingsUpdate(**values)
-    row = UserSettings(id=str(uuid.uuid4()), **checked.model_dump(exclude_none=True, mode="json"))
-    db.add(row)
+    checked = SettingsUpdate(**values).model_dump(exclude_none=True, mode="json")
+    if row is None:
+        row = UserSettings(id=str(uuid.uuid4()))
+        db.add(row)
+    for name, value in checked.items():
+        setattr(row, name, value)
     return f"created for {row.company_name!r}"
 
 

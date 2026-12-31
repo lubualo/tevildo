@@ -150,12 +150,14 @@ class DifferenceResponse(BaseModel):
 
 
 class VerificationResponse(BaseModel):
-    """The last time ARCA was asked for an authorized invoice, and whether it is what Tevildo sent."""
+    """The last time ARCA answered about an authorized invoice, and whether it is what Tevildo sent."""
     outcome: Literal["verified", "mismatch", "failed"]
     checked_at: str
     # False with "mismatch": ARCA has no invoice under that number
     found: bool
     differences: list[DifferenceResponse]
+    # A later attempt that ARCA didn't answer: the outcome above still stands
+    retry_failed_at: str | None = None
 
 
 class IssuanceResponse(BaseModel):
@@ -239,9 +241,11 @@ def _verification(row: ArcaIssuance) -> VerificationResponse | None:
     check = service.verification_of(row)
     if check is None:
         return None
+    retry_failed_at = check.get("retry_failed_at")
     return VerificationResponse(
         outcome=check["outcome"], checked_at=check["checked_at"] + "Z", found=check.get("found") is not None,
         differences=check.get("differences", []),
+        retry_failed_at=retry_failed_at + "Z" if retry_failed_at else None,
     )
 
 

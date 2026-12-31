@@ -122,6 +122,17 @@ function VerifyButton({ busy, onVerify, again }: { busy: boolean; onVerify: () =
  * Whether ARCA, asked to show the authorized invoice back, has what Tevildo
  * sent. Reading it never changes the invoice; a difference is for a person.
  */
+/** ARCA was asked again later and didn't answer: what it showed the last time still stands. */
+function UnansweredRetry({ at, className }: { at: string | null; className?: string }) {
+  if (at === null) return null;
+  return (
+    <p className={cn("max-w-[62ch] text-sm text-muted-foreground", className)} data-testid="unanswered-retry">
+      Se la volviste a pedir a ARCA el {formatDateTime(at)} y no respondió. Sigue valiendo lo que mostró la última
+      vez.
+    </p>
+  );
+}
+
 function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: boolean; onVerify: () => void }) {
   const check = issuance.verification;
   if (check === null) {
@@ -137,18 +148,21 @@ function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: 
   }
   if (check.outcome === "verified") {
     return (
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-4" data-testid="verification">
-        <p className="flex items-start gap-2 text-sm">
-          <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            <span className="font-medium">Verificada en ARCA</span>
-            <span className="text-muted-foreground">
-              {" "}
-              el {formatDateTime(check.checked_at)}: tiene la misma factura que enviaste.
+      <div className="mt-6 border-t pt-4" data-testid="verification">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="flex items-start gap-2 text-sm">
+            <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="font-medium">Verificada en ARCA</span>
+              <span className="text-muted-foreground">
+                {" "}
+                el {formatDateTime(check.checked_at)}: tiene la misma factura que enviaste.
+              </span>
             </span>
-          </span>
-        </p>
-        <VerifyButton busy={busy} onVerify={onVerify} again />
+          </p>
+          <VerifyButton busy={busy} onVerify={onVerify} again />
+        </div>
+        <UnansweredRetry at={check.retry_failed_at} className="mt-2" />
       </div>
     );
   }
@@ -212,6 +226,7 @@ function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: 
           </table>
         </div>
       )}
+      <UnansweredRetry at={check.retry_failed_at} className="mt-3 text-foreground" />
       <div className="mt-3">
         <VerifyButton busy={busy} onVerify={onVerify} again />
       </div>

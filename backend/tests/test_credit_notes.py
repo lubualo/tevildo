@@ -78,6 +78,9 @@ def test_a_credit_note_may_carry_another_exchange_rate():
     (_note(currency="ARS"), _document(), "tienen que estar en la misma moneda"),
     (_note(total_original=Decimal("1000.00")), _document(), "solo registra anulaciones totales"),
     (_note(issue_date="2026-05-03"), _document(), "no puede tener fecha anterior"),
+    # An invoice locked before the lock rule existed may lack what the credit note is compared with
+    (_note(), _document(issue_date=None), "está bloqueada sin fecha de emisión"),
+    (_note(), _document(invoice_type=None, total_original=None), "está bloqueada sin tipo, total en moneda original"),
 ])
 def test_what_keeps_a_credit_note_from_being_locked(note, sale, words):
     assert words in credit_note_lock_problem(note, sale)
@@ -343,8 +346,24 @@ def test_an_uploaded_credit_note_is_read_as_one(client):
     attempt = client.get(f"/api/invoices/{note_id}/parse-attempts").json()[0]
     assert attempt["extracted_data"]["document_kind"] == CREDIT_NOTE
     assert attempt["extracted_data"]["cancels_number"] == SALE_NUMBER
-    # Nothing is saved from the parse without a review: it is still a plain upload
-    assert client.get(f"/api/invoices/{note_id}").json()["document_kind"] == INVOICE
+    # What the document is, is saved right away; its values wait for the review
+    saved = client.get(f"/api/invoices/{note_id}").json()
+    assert (saved["document_kind"], saved["cancels_invoice_id"], saved["invoice_number"]) == (CREDIT_NOTE, None, None)
+    assert client.get(f"/api/invoices/{_upload(client)}").json()["document_kind"] == INVOICE
+
+
+def test_an_uploaded_credit_note_cannot_be_locked_as_income(client):
+    """Typing the fields by hand, without touching "Documento", must not lock it as a sale."""
+    note_id = _upload(client, "NOTA DE CREDITO COD. 13 Fac C: 00003-00000007")
+    saved = _put(client, note_id, issue_date=_day(3), invoice_type="C", invoice_number="00003-00000002",
+                 currency="ARS", total_ars=1000.0)
+    assert saved.status_code == 200, saved.text
+    refused = client.post(f"/api/invoices/{note_id}/lock")
+    assert refused.status_code == 422 and "factura que anula" in refused.json()["detail"]
+    assert client.get(f"/api/invoices/{note_id}").json()["locked_at"] is None
+    # The parser is not the authority: the user can still say it is an invoice
+    assert _put(client, note_id, document_kind=INVOICE).json()["document_kind"] == INVOICE
+    assert client.post(f"/api/invoices/{note_id}/lock").status_code == 200
 
 
 # --- The Monotributo figures and the exports --------------------------------

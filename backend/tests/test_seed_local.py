@@ -53,6 +53,28 @@ def test_seeding_twice_changes_nothing(db_session, categories):
     assert len(db_session.scalars(select(InvoiceTemplate)).all()) == 2 and len(categories.calls) == 1
 
 
+def test_the_blank_row_the_app_makes_on_first_visit_is_filled(db_session, categories):
+    """Opening the app before `make seed` leaves an empty Ajustes row: that is not "already there"."""
+    db_session.add(UserSettings(id="first-visit", company_name=None, current_category=None, income_type="services"))
+    db_session.commit()
+
+    report = seed(db_session, {"settings": {"company_name": "Juana Real"}}, categories)
+    ajustes = db_session.scalars(select(UserSettings)).one()  # the same row, not a second one
+    assert (ajustes.id, ajustes.company_name) == ("first-visit", "Juana Real")
+    assert ajustes.issuer_address == seed_local.SETTINGS["issuer_address"]
+    assert report["Ajustes"] == "created for 'Juana Real'"
+
+
+def test_ajustes_with_anything_typed_are_kept(db_session, categories):
+    db_session.add(UserSettings(id="mine", company_name=None, current_category="C", income_type="services"))
+    db_session.commit()
+
+    report = seed(db_session, {}, categories)
+    ajustes = db_session.scalars(select(UserSettings)).one()
+    assert (ajustes.company_name, ajustes.current_category, ajustes.issuer_address) == (None, "C", None)
+    assert report["Ajustes"] == "kept (already there)"
+
+
 def test_your_own_values_replace_the_made_up_ones(db_session, categories):
     own_template = seed_local.TEMPLATES[0] | {"name": "Cliente real", "amount": "2500.00"}
     seed(db_session, {"settings": {"company_name": "Juana Real", "current_category": "D"},

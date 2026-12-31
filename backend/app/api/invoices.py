@@ -319,6 +319,13 @@ async def upload_invoice(
         )
         db.add(parse_attempt)
 
+        # What the PDF is, is taken from the parser right away (the amounts are
+        # not): a credit note left as an invoice could be locked as income, and
+        # as a credit note it can't be locked until it is linked to its invoice.
+        # The review page shows it and lets the user change it.
+        if parse_result.get("document_kind") == CREDIT_NOTE:
+            invoice.document_kind = CREDIT_NOTE
+
         # Update invoice status based on confidence
         if parse_result.get("success") and parse_result.get("confidence", 0) >= 0.7:
             invoice.status = "PARSED"

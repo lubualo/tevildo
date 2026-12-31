@@ -52,6 +52,9 @@ test("a credit note cancels its invoice and takes it out of the totals", async (
     name: "e2e-credit-note.pdf",
     buffer: minimalPdf(`NOTA DE CREDITO COD. 13 Fac C: ${invoiceNumber}`),
   });
+  // It is a credit note from the upload on, before anything is copied: it can't be locked as a sale by mistake
+  await expect(page.locator("#document_kind")).toContainText("Nota de crédito");
+  await expect(page.locator("#cancels_invoice_id")).toContainText("Sin elegir");
   const read = page.getByRole("region", { name: "Datos leídos del PDF" });
   await expect(read).toContainText("Nota de crédito");
   await expect(read).toContainText(invoiceNumber);

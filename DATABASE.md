@@ -270,7 +270,7 @@ Every attempt to issue an invoice through ARCA (Phase 8), written **before** the
 - `request_json` – `{"arca": the exact fields sent, without the credentials, "printed": what the PDF shows, "rate_date": the day ARCA's rate is from (E), else null}`
 - `state` – `pending` (recorded, maybe sent), `authorized`, `rejected`, `unknown` (sent, answer unknown), `conflict` (ARCA has something else under this number), `not_issued`
 - `cae`, `cae_due_date` (ISO date)
-- `arca_result_json` – ARCA's answer and observations, plus every later check (`resolutions`) and every read-back of the authorized invoice (`verifications`: when, `verified` / `mismatch` / `failed`, the differences, what ARCA showed)
+- `arca_result_json` – ARCA's answer and observations, plus every later check (`resolutions`) and every read-back of the authorized invoice (`verifications`: when, `verified` / `mismatch` / `failed`, the differences, what ARCA showed; the last one ARCA answered is the one that stands)
 - `error_code`, `error_message`, `resolution_note` (why a person dismissed a conflict)
 - `invoice_id` – the invoice it created, once authorized and its PDF stored
 - `created_at`, `sent_at`, `resolved_at` (naive UTC)
