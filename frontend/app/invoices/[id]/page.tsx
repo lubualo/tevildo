@@ -42,7 +42,7 @@ import {
 import { NETWORK_ERROR, apiErrorMessage, apiFetch } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { ErrorAlert } from "@/components/error-alert";
-import { InvoiceStatus } from "@/components/invoice-status";
+import { InvoiceStatus, TestBadge } from "@/components/invoice-status";
 import { Page, Panel } from "@/components/page";
 import { cn } from "@/lib/utils";
 
@@ -247,6 +247,45 @@ function LockDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+const TEST_ENVIRONMENT = "homologacion";
+
+/** What ARCA answered for an invoice the app issued: the CAE that makes it valid. */
+function ArcaPanel({ invoice }: { invoice: Invoice }) {
+  const { issuance } = invoice;
+  if (!issuance) return null;
+  const test = invoice.arca_environment === TEST_ENVIRONMENT;
+  const rows: [string, string][] = [
+    ["CAE", issuance.cae ?? "—"],
+    ["Vencimiento del CAE", issuance.cae_due_date ? formatDate(issuance.cae_due_date) : "—"],
+    ["Punto de venta", invoice.point_of_sale ?? "—"],
+  ];
+  return (
+    <Panel aria-labelledby="arca-title" className="mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 id="arca-title" className="flex flex-wrap items-center gap-2 text-base font-semibold">
+          Autorizada por ARCA
+          {test && <TestBadge />}
+        </h2>
+        <Link
+          href={`/invoices/issuances/${issuance.id}`}
+          className="text-sm font-medium text-celeste underline-offset-4 hover:text-foreground hover:underline"
+        >
+          Ver emisión
+        </Link>
+      </div>
+      {test && <p className="mt-1 text-sm text-muted-foreground">Emitida en ARCA de prueba: no tiene validez fiscal.</p>}
+      <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-3" data-testid="arca-summary">
+        {rows.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-[13px] text-muted-foreground">{label}</dt>
+            <dd className="font-medium break-all tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Panel>
   );
 }
 
@@ -529,8 +568,14 @@ export default function InvoiceDetailPage() {
             {invoice.invoice_number ? `Factura ${invoice.invoice_number}` : "Factura sin número"}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-            <InvoiceStatus status={invoice.status} locked={isLocked} />
-            <span>Subida el {formatDateTime(invoice.uploaded_at)}</span>
+            <InvoiceStatus
+              status={invoice.status}
+              locked={isLocked}
+              test={invoice.arca_environment === TEST_ENVIRONMENT}
+            />
+            <span>
+              {invoice.issuance ? "Emitida" : "Subida"} el {formatDateTime(invoice.uploaded_at)}
+            </span>
           </div>
         </div>
         {!isLocked && (
@@ -557,6 +602,7 @@ export default function InvoiceDetailPage() {
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <PdfPanel pdfUrl={pdfUrl} />
         <div>
+          <ArcaPanel invoice={invoice} />
           <Panel aria-labelledby="form-title">
             <h2 id="form-title" className="text-base font-semibold">
               Datos de la factura

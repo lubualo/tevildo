@@ -1,0 +1,587 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { ChevronLeft, ExternalLink, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ErrorAlert } from "@/components/error-alert";
+import { TestBadge } from "@/components/invoice-status";
+import { IssuanceStatus } from "@/components/issuance-status";
+import { Page, Panel } from "@/components/page";
+import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { formatArs, formatDate, formatDateTime, formatInCurrency, formatRate } from "@/lib/format";
+import { MIN_NOTE_LENGTH, isTest, issuanceSchema, type Issuance } from "@/lib/schemas/issuance";
+import { cn } from "@/lib/utils";
+
+const LOAD_FAILED = "No se pudo cargar la emisión";
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+
+type Loaded = { issuance: Issuance | null; error: string | null };
+
+function parseIssuance(data: unknown, fallback: string): Loaded {
+  const parsed = issuanceSchema.safeParse(data);
+  return parsed.success ? { issuance: parsed.data, error: null } : { issuance: null, error: fallback };
+}
+
+async function requestIssuance(id: string): Promise<Loaded> {
+  const result = await loadJson<unknown>(`/api/issuance/${encodeURIComponent(id)}`, LOAD_FAILED);
+  return result.error ? { issuance: null, error: result.error } : parseIssuance(result.data, LOAD_FAILED);
+}
+
+/** One of the issuance's actions (resolve, dismiss, complete): the answer is the issuance as it is now. */
+async function postAction(id: string, action: string, fallback: string, body?: unknown): Promise<Loaded> {
+  try {
+    const response = await apiFetch(`/api/issuance/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    if (!response.ok) return { issuance: null, error: await apiErrorMessage(response, fallback) };
+    return parseIssuance(await response.json(), fallback);
+  } catch {
+    return { issuance: null, error: NETWORK_ERROR };
+  }
+}
+
+/** Whole seconds left until `iso` (0 once it has passed), ticking while there are any. */
+function useSecondsUntil(iso: string | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!iso) return;
+    const timer = setInterval(() => setNow(Date.now()), MS_PER_SECOND);
+    return () => clearInterval(timer);
+  }, [iso]);
+  return iso ? Math.max(0, Math.ceil((new Date(iso).getTime() - now) / MS_PER_SECOND)) : 0;
+}
+
+function countdown(seconds: number): string {
+  return `${Math.floor(seconds / SECONDS_PER_MINUTE)}:${String(seconds % SECONDS_PER_MINUTE).padStart(2, "0")}`;
+}
+
+function Observations({ issuance }: { issuance: Issuance }) {
+  if (issuance.observations.length === 0) return null;
+  return (
+    <div className="mt-5 border-t pt-4">
+      <h3 className="text-sm font-medium">Observaciones de ARCA</h3>
+      <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
+        {issuance.observations.map((observation) => (
+          <li key={`${observation.code}-${observation.message}`} className="break-words">
+            <span className="tabular-nums">{observation.code}:</span> {observation.message}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Outcome({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <Panel aria-labelledby="outcome-title">
+      <h2 id="outcome-title" className="text-lg font-semibold">
+        {title}
+      </h2>
+      {children}
+    </Panel>
+  );
+}
+
+function IssueAgain({ issuance }: { issuance: Issuance }) {
+  return (
+    <Button asChild variant="outline" className="mt-5">
+      <Link href={issuance.template_id ? `/invoices/issue?template=${issuance.template_id}` : "/invoices/issue"}>
+        Emitir de nuevo
+      </Link>
+    </Button>
+  );
+}
+
+function Authorized({ issuance, busy, onComplete }: { issuance: Issuance; busy: boolean; onComplete: () => void }) {
+  return (
+    <Outcome title={issuance.pdf_missing ? "ARCA la autorizó, pero falta guardar la factura" : "ARCA autorizó la factura"}>
+      <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-4">
+        <div>
+          <dt className="text-[13px] text-muted-foreground">CAE</dt>
+          <dd className="mt-0.5 text-xl font-semibold break-all tabular-nums">{issuance.cae}</dd>
+        </div>
+        {issuance.cae_due_date && (
+          <div>
+            <dt className="text-[13px] text-muted-foreground">Vencimiento del CAE</dt>
+            <dd className="mt-0.5 text-xl font-semibold tabular-nums">{formatDate(issuance.cae_due_date)}</dd>
+          </div>
+        )}
+      </dl>
+      {issuance.pdf_missing ? (
+        <>
+          <p className="mt-4 max-w-[62ch] text-sm text-muted-foreground">
+            La factura existe en ARCA con ese CAE. Lo que falló fue guardar su PDF y sumarla a tus facturas:
+            completalo acá, sin volver a pedirle nada a ARCA.
+          </p>
+          <Button type="button" className="mt-5" onClick={onComplete} disabled={busy}>
+            {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {busy ? "Completando…" : "Completar"}
+          </Button>
+        </>
+      ) : (
+        issuance.invoice_id && (
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button asChild>
+              <Link href={`/invoices/${issuance.invoice_id}`}>Ver la factura</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <a href={`/api/invoices/${issuance.invoice_id}/pdf`} target="_blank" rel="noopener noreferrer">
+                <ExternalLink aria-hidden="true" />
+                Abrir el PDF
+              </a>
+            </Button>
+          </div>
+        )
+      )}
+      <Observations issuance={issuance} />
+    </Outcome>
+  );
+}
+
+function Rejected({ issuance }: { issuance: Issuance }) {
+  return (
+    <Outcome title="ARCA rechazó la factura">
+      <p className="mt-3 max-w-[62ch] text-sm break-words">
+        {issuance.error_message ?? "ARCA no dijo por qué."}
+        {issuance.error_code && <span className="text-muted-foreground tabular-nums"> (código {issuance.error_code})</span>}
+      </p>
+      <p className="mt-2 max-w-[62ch] text-sm text-muted-foreground">
+        No se emitió nada: el número {issuance.number_text} quedó libre.
+      </p>
+      <Observations issuance={issuance} />
+      <IssueAgain issuance={issuance} />
+    </Outcome>
+  );
+}
+
+function NotIssued({ issuance }: { issuance: Issuance }) {
+  return (
+    <Outcome title="La factura no se emitió">
+      <p className="mt-3 max-w-[62ch] text-sm break-words">
+        {issuance.error_message ?? `El número ${issuance.number_text} quedó libre.`}
+      </p>
+      {issuance.resolution_note && (
+        <p className="mt-3 max-w-[62ch] border-l-2 border-rule pl-3 text-sm break-words text-muted-foreground">
+          Tu nota al descartarla: {issuance.resolution_note}
+        </p>
+      )}
+      <IssueAgain issuance={issuance} />
+    </Outcome>
+  );
+}
+
+function Unknown({ issuance, busy, onResolve }: { issuance: Issuance; busy: boolean; onResolve: () => void }) {
+  const seconds = useSecondsUntil(issuance.resolve_after);
+  return (
+    <Outcome title="No sabemos si ARCA la autorizó">
+      <p className="mt-3 max-w-[62ch] text-sm">
+        El pedido salió, pero la respuesta no llegó. Preguntale a ARCA: si la autorizó, se guarda con su CAE; si no,
+        el número queda libre.
+      </p>
+      {issuance.error_message && (
+        <p className="mt-2 max-w-[62ch] text-sm break-words text-muted-foreground">Qué pasó: {issuance.error_message}</p>
+      )}
+      <p className="mt-2 max-w-[62ch] text-sm font-medium">
+        Mientras tanto no emitas esta factura desde la página de ARCA: podría quedar duplicada.
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button type="button" onClick={onResolve} disabled={busy || seconds > 0}>
+          {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {busy ? "Consultando a ARCA…" : "Consultar a ARCA"}
+        </Button>
+        {seconds > 0 && (
+          <p className="text-[13px] text-muted-foreground tabular-nums" role="timer">
+            Disponible en {countdown(seconds)}: ARCA puede estar procesándola todavía.
+          </p>
+        )}
+      </div>
+    </Outcome>
+  );
+}
+
+const COMPARED_LABELS: Record<string, string> = {
+  request_id: "Id del pedido",
+  issue_date: "Fecha",
+  total: "Total",
+  currency: "Moneda",
+  rate: "Cotización",
+  doc_type: "Tipo de documento",
+  doc_number: "Documento",
+  service_from: "Período desde",
+  service_to: "Período hasta",
+  result: "Resultado",
+};
+
+/** ARCA's codes in the compared fields, in words (the code stays visible). */
+const COMPARED_CODES: Record<string, string> = {
+  A: "Aprobada (A)",
+  R: "Rechazada (R)",
+  DOL: "Dólares (DOL)",
+  PES: "Pesos (PES)",
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function compared(value: string | undefined): string {
+  if (value === undefined) return "—";
+  return ISO_DATE.test(value) ? formatDate(value) : (COMPARED_CODES[value] ?? value);
+}
+
+function Comparison({ conflict }: { conflict: NonNullable<Issuance["conflict"]> }) {
+  const { sent, found } = conflict;
+  if (found === null) {
+    return (
+      <p className="mt-3 max-w-[62ch] text-sm">
+        ARCA ya usó ese número (el último autorizado es el {conflict.last_number}), pero no tiene una factura con él
+        para mostrar.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-4 overflow-hidden rounded-md border">
+      <table className="w-full table-fixed text-[13px] sm:text-sm">
+        <thead>
+          <tr className="border-b bg-wash text-left text-[13px] text-muted-foreground">
+            <th scope="col" className="w-[28%] px-2 py-2 font-medium sm:px-3">
+              Dato
+            </th>
+            <th scope="col" className="px-2 py-2 font-medium sm:px-3">
+              Lo que enviaste
+            </th>
+            <th scope="col" className="px-2 py-2 font-medium sm:px-3">
+              Lo que tiene ARCA
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {Object.keys(sent).map((field) => {
+            const differs = sent[field] !== found[field];
+            return (
+              <tr key={field} className={cn(differs && "bg-status-warning-tint")}>
+                <th scope="row" className="px-2 py-2 text-left font-normal text-muted-foreground sm:px-3">
+                  {COMPARED_LABELS[field] ?? field}
+                </th>
+                <td className="px-2 py-2 break-words tabular-nums sm:px-3">{compared(sent[field])}</td>
+                <td className={cn("px-2 py-2 break-words tabular-nums sm:px-3", differs && "font-medium text-status-warning")}>
+                  {compared(found[field])}
+                  {differs && <span className="sr-only"> (distinto)</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DismissDialog({
+  issuance,
+  open,
+  busy,
+  error,
+  onOpenChange,
+  onDismiss,
+}: {
+  issuance: Issuance;
+  open: boolean;
+  busy: boolean;
+  error: string | null;
+  onOpenChange: (open: boolean) => void;
+  onDismiss: (note: string) => void;
+}) {
+  const [note, setNote] = useState("");
+  const [tooShort, setTooShort] = useState(false);
+
+  const submit = () => {
+    const text = note.trim();
+    if (text.length < MIN_NOTE_LENGTH) {
+      setTooShort(true);
+      return;
+    }
+    onDismiss(text);
+  };
+
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+      <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <AlertDialogHeader>
+          <AlertDialogTitle>¿Descartar esta emisión?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Hacelo solo si confirmaste que lo que ARCA tiene con el número {issuance.number_text} no es esta factura.
+            La emisión queda como no emitida, el punto de venta se libera para emitir de nuevo y tu nota queda
+            guardada. No se le envía nada a ARCA.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="dismiss-note">Por qué la descartás</Label>
+          <Textarea
+            id="dismiss-note"
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+              setTooShort(false);
+            }}
+            rows={3}
+            disabled={busy}
+            aria-invalid={tooShort}
+            aria-describedby="dismiss-note-hint"
+          />
+          <p id="dismiss-note-hint" className={cn("text-[13px]", tooShort ? "text-destructive" : "text-muted-foreground")}>
+            {tooShort
+              ? `Explicá por qué la descartás (al menos ${MIN_NOTE_LENGTH} caracteres).`
+              : "Por ejemplo, qué viste en la página de ARCA."}
+          </p>
+        </div>
+        <ErrorAlert message={error} />
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancelar</AlertDialogCancel>
+          <Button type="button" variant="destructive" onClick={submit} disabled={busy}>
+            {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {busy ? "Descartando…" : "Descartar emisión"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function Conflict({
+  issuance,
+  busy,
+  onResolve,
+  onAskDismiss,
+}: {
+  issuance: Issuance;
+  busy: boolean;
+  onResolve: () => void;
+  onAskDismiss: () => void;
+}) {
+  const seconds = useSecondsUntil(issuance.resolve_after);
+  return (
+    <Outcome title="ARCA tiene otra cosa con este número">
+      <p className="mt-3 max-w-[62ch] text-sm break-words">
+        {issuance.error_message ?? "Lo que ARCA tiene con ese número no coincide con lo que enviaste."}
+      </p>
+      {issuance.conflict && (
+        <>
+          <Comparison conflict={issuance.conflict} />
+          <p className="mt-2 text-[13px] text-muted-foreground">
+            Consultado el {formatDateTime(issuance.conflict.asked_at)}.
+          </p>
+        </>
+      )}
+      <p className="mt-4 max-w-[62ch] text-sm text-muted-foreground">
+        Mientras siga así no se puede emitir otra factura {issuance.invoice_type} en el punto de venta{" "}
+        {issuance.point_of_sale}. Si ya lo revisaste en la página de ARCA y esa factura no es la tuya, descartala.
+      </p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button type="button" onClick={onResolve} disabled={busy || seconds > 0}>
+          {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {busy ? "Consultando a ARCA…" : "Volver a consultar"}
+        </Button>
+        <Button type="button" variant="outline" onClick={onAskDismiss} disabled={busy}>
+          Descartar
+        </Button>
+      </div>
+    </Outcome>
+  );
+}
+
+function SentSummary({ issuance }: { issuance: Issuance }) {
+  const rows: [string, string][] = [
+    ["Cliente", issuance.client_name],
+    ["Fecha", formatDate(issuance.issue_date)],
+    ["Punto de venta", String(issuance.point_of_sale)],
+    ["Total", formatInCurrency(issuance.total, issuance.currency)],
+    ...(issuance.currency !== "ARS"
+      ? ([
+          ["Cotización de ARCA", formatRate(issuance.rate)],
+          ["Total en pesos", formatArs(issuance.total_ars)],
+        ] as [string, string][])
+      : []),
+    ["Enviada", issuance.sent_at ? formatDateTime(issuance.sent_at) : "No se envió"],
+    ...(issuance.resolved_at ? ([["Resuelta", formatDateTime(issuance.resolved_at)]] as [string, string][]) : []),
+  ];
+  return (
+    <Panel aria-labelledby="sent-title">
+      <h2 id="sent-title" className="text-base font-semibold">
+        Lo que se envió
+      </h2>
+      <dl className="mt-3 flex flex-col gap-1.5 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-4">
+            <dt className="shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 text-right break-words tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Panel>
+  );
+}
+
+const RESOLVED_TOASTS: Partial<Record<Issuance["state"], string>> = {
+  authorized: "ARCA autorizó la factura",
+  not_issued: "ARCA no tiene la factura: el número quedó libre",
+};
+
+export default function IssuancePage() {
+  const id = useParams().id as string;
+  const [issuance, setIssuance] = useState<Issuance | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [dismissing, setDismissing] = useState(false);
+  const [dismissError, setDismissError] = useState<string | null>(null);
+
+  const applyLoad = (loaded: Loaded) => {
+    setIssuance(loaded.issuance);
+    setLoadError(loaded.error);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    requestIssuance(id).then(applyLoad);
+  }, [id]);
+
+  const retry = async () => {
+    setLoading(true);
+    applyLoad(await requestIssuance(id));
+  };
+
+  /** Runs one action; on success the page shows the issuance as it is now. */
+  const run = async (action: string, fallback: string, body?: unknown): Promise<Loaded> => {
+    setBusy(true);
+    setActionError(null);
+    const result = await postAction(id, action, fallback, body);
+    setBusy(false);
+    if (result.issuance) setIssuance(result.issuance);
+    return result;
+  };
+
+  const handleResolve = async () => {
+    const result = await run("resolve", "No se pudo consultar a ARCA");
+    if (result.error) setActionError(result.error);
+    const message = result.issuance && RESOLVED_TOASTS[result.issuance.state];
+    if (message) toast(message);
+  };
+
+  const handleComplete = async () => {
+    const result = await run("complete", "No se pudo completar la factura");
+    if (result.error) setActionError(result.error);
+    else toast("Factura guardada");
+  };
+
+  const handleDismiss = async (note: string) => {
+    setDismissError(null);
+    const result = await run("dismiss", "No se pudo descartar la emisión", { note });
+    if (result.error) {
+      setDismissError(result.error);
+      return;
+    }
+    setDismissing(false);
+    toast("Emisión descartada");
+  };
+
+  if (loading) {
+    return (
+      <Page className="max-w-5xl">
+        <Skeleton className="mb-6 h-10 w-72 max-w-full" />
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <Skeleton className="h-64" />
+          <Skeleton className="h-56" />
+        </div>
+      </Page>
+    );
+  }
+
+  if (!issuance) {
+    return (
+      <Page className="max-w-5xl">
+        <ErrorAlert message={loadError ?? "No existe esa emisión."} onRetry={retry} />
+        <Button asChild variant="outline" className="mt-4">
+          <Link href="/invoices/issuances">Volver a Emisiones</Link>
+        </Button>
+      </Page>
+    );
+  }
+
+  return (
+    <Page className="max-w-5xl">
+      <Link
+        href="/invoices/issuances"
+        className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ChevronLeft className="size-4" aria-hidden="true" />
+        Emisiones
+      </Link>
+      <div className="mb-6">
+        <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums">
+          Factura {issuance.invoice_type} {issuance.number_text}
+        </h1>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <IssuanceStatus issuance={issuance} />
+          {isTest(issuance.environment) && <TestBadge />}
+        </div>
+      </div>
+
+      {actionError && (
+        <div className="mb-4">
+          <ErrorAlert message={actionError} />
+        </div>
+      )}
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0" aria-live="polite">
+          {issuance.state === "authorized" && <Authorized issuance={issuance} busy={busy} onComplete={handleComplete} />}
+          {issuance.state === "rejected" && <Rejected issuance={issuance} />}
+          {issuance.state === "not_issued" && <NotIssued issuance={issuance} />}
+          {(issuance.state === "unknown" || issuance.state === "pending") && (
+            <Unknown issuance={issuance} busy={busy} onResolve={handleResolve} />
+          )}
+          {issuance.state === "conflict" && (
+            <Conflict
+              issuance={issuance}
+              busy={busy}
+              onResolve={handleResolve}
+              onAskDismiss={() => {
+                setDismissError(null);
+                setDismissing(true);
+              }}
+            />
+          )}
+        </div>
+        <SentSummary issuance={issuance} />
+      </div>
+
+      {issuance.state === "conflict" && (
+        <DismissDialog
+          issuance={issuance}
+          open={dismissing}
+          busy={busy}
+          error={dismissError}
+          onOpenChange={setDismissing}
+          onDismiss={handleDismiss}
+        />
+      )}
+    </Page>
+  );
+}

@@ -8,7 +8,7 @@ from typing import List
 
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import Invoice, StoredFile, InvoiceParseAttempt
@@ -42,6 +42,7 @@ async def list_invoices(
     """
     invoices = (
         db.query(Invoice)
+        .options(selectinload(Invoice.issuance))  # one query for the page, not one per invoice
         .order_by(Invoice.uploaded_at.desc())
         .offset(skip)
         .limit(limit)

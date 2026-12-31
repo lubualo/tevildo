@@ -15,7 +15,7 @@ Pure on top of build_status(); load_issue_check() reads what it needs.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
@@ -36,6 +36,7 @@ from app.services.monotributo_status import (
 from app.services.windows import exclusion_window, window_totals
 
 CANDIDATE_LABEL = "(esta factura)"
+CENTS = Decimal("0.01")
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,9 @@ class IssueCheck:
     exceeds_k: bool  # issuing needs an explicit acknowledgement
     category_before: str | None  # projected by the current recategorization window
     category_after: str | None
+    # What is left once this invoice is issued (pessimistic, like the totals above)
+    left_to_k: Decimal | None  # ARS still billable before passing K (< 0: over)
+    category_left: Decimal | None  # ARS still billable before the projection moves up a category
 
 
 def _pessimistic(invoices: list[InvoiceRecord], locked_at: datetime) -> list:
@@ -95,6 +99,7 @@ def check_issue(
         check = status.current_recategorization
         return check.projected_category if check.applies else None
 
+    recategorization_after = status_after.current_recategorization
     return IssueCheck(
         judged=table is not None,
         limit_k=table.limit_k if table else None,
@@ -106,6 +111,8 @@ def check_issue(
         exceeds_k=any(_passes_k(after, tables, on) for on in {issue_date, today}),
         category_before=projected(status_before),
         category_after=projected(status_after),
+        left_to_k=(table.limit_k - total_after).quantize(CENTS, ROUND_FLOOR) if table else None,
+        category_left=recategorization_after.headroom_next if recategorization_after.applies else None,
     )
 
 

@@ -51,7 +51,7 @@ from app.services.arca.request_log import record_calls
 from app.services.arca.tickets import forget_ticket, get_ticket
 from app.services.arca.transport import ArcaTransport, Environment, Service
 from app.services.arca.wsaa import AccessTicket
-from app.services.invoice_pdf import InvoiceDocument, day, render_invoice
+from app.services.invoice_pdf import ENGLISH, InvoiceDocument, day, render_invoice
 from app.services.issue_check import IssueCheck, load_issue_check
 from app.services.storage import Storage, StorageError, sha256_hex
 from app.services.windows import add_months, argentina_today
@@ -142,8 +142,20 @@ class Preview:
     service_to: date
     payment_due: date
     check: IssueCheck
+    issuer_name: str | None  # as Ajustes has them now
+    issuer_address: str | None
     missing_issuer_fields: list[str]  # Spanish labels; issuing needs them all
     blocked_by: ArcaIssuance | None  # an unresolved issuance on this sequence
+
+
+@dataclass(frozen=True)
+class PrintedClient:
+    """How an invoice identifies its client, besides the name and the address."""
+    id_label: str
+    id: str | None
+    iva_condition: str | None  # Factura C
+    country: str | None  # Factura E
+    payment_method: str | None  # Factura E
 
 
 Clock = Callable[[], datetime]
@@ -279,6 +291,7 @@ def _draft(
     total = request.amount.quantize(CENTS)
     total_ars = ars_total(total, rate)
     service_from, service_to = service_period(template.service_period, request.issue_date)
+    settings = db.scalars(select(UserSettings)).first()
     return Preview(
         template=template,
         invoice_type=template.invoice_type,
@@ -294,7 +307,9 @@ def _draft(
         service_to=service_to,
         payment_due=request.issue_date + timedelta(days=template.payment_days),
         check=load_issue_check(db, today, request.issue_date, total_ars, _naive(now)),
-        missing_issuer_fields=_missing_issuer_fields(db.scalars(select(UserSettings)).first()),
+        issuer_name=settings.company_name if settings else None,
+        issuer_address=settings.issuer_address if settings else None,
+        missing_issuer_fields=_missing_issuer_fields(settings),
         blocked_by=_unresolved(db, environment, template.invoice_type, template.point_of_sale),
     )
 
@@ -317,22 +332,36 @@ def _code_name(codes, code_id: int | None) -> str | None:
     return next((code.name for code in codes if code.id == code_id), None)
 
 
+def printed_client(template: InvoiceTemplate) -> PrintedClient:
+    codes = arca_codes()
+    if template.invoice_type == "E":
+        return PrintedClient(
+            id_label="Tax ID" if template.language == ENGLISH else "ID impositivo",
+            id=template.client_tax_id,
+            iva_condition=None,
+            country=_code_name(codes.countries, template.client_country),
+            payment_method=wsfex.PAYMENT_METHOD,
+        )
+    return PrintedClient(
+        id_label=_code_name(codes.doc_types, template.doc_type) or "Documento",
+        id=None if template.doc_type == NO_DOCUMENT else template.doc_number,
+        iva_condition=_code_name(codes.iva_conditions, template.iva_condition),
+        country=None,
+        payment_method=None,
+    )
+
+
 def _document(draft: Preview, environment: Environment, settings: UserSettings, credentials: ArcaCredentials) -> dict:
     """What the PDF shows besides the CAE, as stored JSON (rebuilds the PDF deterministically)."""
-    template, codes = draft.template, arca_codes()
-    english = template.invoice_type == "E" and template.language == 2
+    template, client = draft.template, printed_client(draft.template)
     if template.invoice_type == "E":
-        client_id_label, client_id = ("Tax ID" if english else "ID impositivo"), template.client_tax_id
         qr_doc_type = qr_doc_number = None
         notes = (
-            f"Service period: {day(draft.service_from)} to {day(draft.service_to)}" if english
+            f"Service period: {day(draft.service_from)} to {day(draft.service_to)}" if template.language == ENGLISH
             else f"Período facturado: {day(draft.service_from)} al {day(draft.service_to)}"
         )
     else:
-        no_document = template.doc_type == NO_DOCUMENT
-        client_id_label = _code_name(codes.doc_types, template.doc_type) or "Documento"
-        client_id = None if no_document else template.doc_number
-        qr_doc_type, qr_doc_number = template.doc_type, (0 if no_document else int(template.doc_number))
+        qr_doc_type, qr_doc_number = template.doc_type, (0 if client.id is None else int(client.id))
         notes = None
     document = InvoiceDocument(
         is_test=environment is Environment.HOMOLOGACION,
@@ -347,11 +376,11 @@ def _document(draft: Preview, environment: Environment, settings: UserSettings, 
         activity_start=date.fromisoformat(settings.activity_start_date),
         client_name=template.client_name,
         client_address=template.client_address,
-        client_id_label=client_id_label,
-        client_id=client_id,
-        client_iva_condition=_code_name(codes.iva_conditions, template.iva_condition),
-        client_country=_code_name(codes.countries, template.client_country),
-        payment_method=wsfex.PAYMENT_METHOD if template.invoice_type == "E" else None,
+        client_id_label=client.id_label,
+        client_id=client.id,
+        client_iva_condition=client.iva_condition,
+        client_country=client.country,
+        payment_method=client.payment_method,
         description=template.description,
         service_from=draft.service_from,
         service_to=draft.service_to,
@@ -647,6 +676,33 @@ def _resolution_json(issuance: ArcaIssuance, found: FoundInvoice | None, **facts
     return json.dumps(previous, ensure_ascii=False, default=str)
 
 
+def resolvable_at(issuance: ArcaIssuance) -> datetime:
+    """From when ARCA can be asked about it (naive UTC): not while it may still be processing the request."""
+    return (issuance.sent_at or issuance.created_at) + RESOLVE_WAIT
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """What the last check found, next to what Tevildo sent: the two a person has to compare."""
+    asked_at: str  # naive UTC, ISO-8601
+    last_number: int
+    sent: dict[str, str]
+    found: dict[str, str] | None  # None: ARCA used the number but doesn't have the invoice
+
+
+def conflict_of(issuance: ArcaIssuance) -> Conflict | None:
+    if issuance.state != "conflict":
+        return None
+    last_check = json.loads(issuance.arca_result_json)["resolutions"][-1]
+    module = wsfex if issuance.invoice_type == "E" else wsfe
+    return Conflict(
+        asked_at=last_check["asked_at"],
+        last_number=last_check["last_number"],
+        sent=module.expected(json.loads(issuance.request_json)["arca"]),
+        found=last_check["found_fields"],
+    )
+
+
 def resolve(
     db: Session, transport: ArcaTransport, credentials: ArcaCredentials, storage: Storage, issuance_id: str,
     clock: Clock = _utc_now,
@@ -660,8 +716,7 @@ def resolve(
     environment = Environment(issuance.environment)
     refuse_production(environment)
     now = clock()
-    since = issuance.sent_at or issuance.created_at
-    if _naive(now) - since < RESOLVE_WAIT:
+    if _naive(now) < resolvable_at(issuance):
         raise NotResolvable("ARCA puede estar procesándola todavía. Esperá un par de minutos y consultá de nuevo.")
 
     if issuance.state == "pending" and issuance.sent_at is None:

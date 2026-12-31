@@ -3,8 +3,9 @@ Factura E, for exports (WSFEXv1): last number and request Id, the exchange
 rate, authorizing one invoice, and finding one.
 
 Rules from ARCA's manual (WSFEXv1 v3.1.1, 2025-08-18) that shape the request:
-- Services (Tipo_expo 2): no Permiso_existente, no Incoterms; Fecha_pago is
-  required (1672) and on or after Fecha_cbte (1674).
+- Services (Tipo_expo 2): Permiso_existente empty but present (without the
+  tag ARCA answers 1550: checked in homologación, 2026-12-31), no Incoterms;
+  Fecha_pago is required (1672) and on or after Fecha_cbte (1674).
 - The rate of a service invoice in a foreign currency must be BNA's selling
   rate of the business day before the invoice date (2053). CanMisMonExt "S"
   (paid in the same foreign currency) then requires that exact rate too.
@@ -53,6 +54,7 @@ NO_RATE = "1800"  # "Codigo de moneda inexistente o SIN cotización" (that day)
 # for ARCA (1580) but required by the WSDL, and ARCA's .NET service reads a
 # missing number as 0 anyway.
 NO_COUNTRY_CUIT = 0
+NO_EXPORT_PERMIT = ""  # Permiso_existente: services have none, and ARCA still wants the tag (1550)
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,7 @@ def build_request(invoice: FacturaE) -> dict:
         "Punto_vta": invoice.point_of_sale,
         "Cbte_nro": invoice.number,
         "Tipo_expo": SERVICES,
+        "Permiso_existente": NO_EXPORT_PERMIT,
         "Dst_cmp": invoice.country,
         "Cliente": invoice.client_name,
         "Cuit_pais_cliente": NO_COUNTRY_CUIT,
