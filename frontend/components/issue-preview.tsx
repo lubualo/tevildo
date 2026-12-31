@@ -115,10 +115,10 @@ const LEVEL_FILL: Record<NonNullable<IssueCheck["level_after"]>, string> = {
 
 function Figure({ label, amount, tone, children }: { label: string; amount: string; tone?: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 flex-1 basis-60">
+    <div className="min-w-0">
       <p className="text-[13px] text-muted-foreground">{label}</p>
       <p className={cn("mt-0.5 text-xl font-semibold tabular-nums", tone)}>{amount}</p>
-      <p className="mt-0.5 text-sm">{children}</p>
+      {children && <p className="mt-0.5 text-sm">{children}</p>}
     </div>
   );
 }
@@ -127,18 +127,18 @@ function ExclusionFigure({ check }: { check: IssueCheck }) {
   const left = Number(check.left_to_k);
   const moves =
     check.percent_before !== null && check.percent_after !== null
-      ? `Pasás de ${formatPercent(Number(check.percent_before))} a ${formatPercent(Number(check.percent_after))} del límite. `
+      ? `Pasás de ${formatPercent(Number(check.percent_before))} a ${formatPercent(Number(check.percent_after))} del límite.`
       : "";
   if (left < 0) {
     return (
       <Figure label="Superás el límite K (exclusión) por" amount={formatArs(-left)} tone="text-status-danger">
-        {moves}La parte rayada es esta factura.
+        {moves}
       </Figure>
     );
   }
   return (
     <Figure label="Hasta el límite K (exclusión) te quedan" amount={formatArs(left)}>
-      {moves}La parte rayada es esta factura.
+      {moves}
     </Figure>
   );
 }
@@ -149,12 +149,69 @@ export function categoryChange(check: IssueCheck): { before: string; after: stri
   return before !== null && after !== null && before !== after ? { before, after } : null;
 }
 
+type Ladder = NonNullable<IssueCheck["ladder"]>;
+
+/**
+ * Where the recategorization total sits on the category table, without and
+ * with the invoice: one bar from zero to K cut at every category limit, what
+ * is already billed solid and the invoice hatched, so crossing a limit shows.
+ */
+function CategoryLadder({ ladder, check }: { ladder: Ladder; check: IssueCheck }) {
+  const top = Number(ladder.steps.at(-1)?.limit ?? 0);
+  if (top <= 0) return null;
+  const share = (amount: string) => Math.min((Number(amount) / top) * FULL, FULL);
+  const before = share(ladder.total_before);
+  const added = Math.max(share(ladder.total_after) - before, 0);
+  const change = categoryChange(check);
+  const total = ladder.annualized ? "el total anualizado" : "el total";
+  const summary =
+    `Categoría: ${total} de la recategorización pasa de ${formatArs(ladder.total_before)} a ${formatArs(ladder.total_after)}; ` +
+    (change
+      ? `la proyección pasa de ${change.before} a ${change.after}`
+      : `la proyección sigue en ${check.category_after ?? "la misma categoría"}`);
+
+  return (
+    <div data-testid="category-ladder">
+      <div role="img" aria-label={summary} className="relative h-3 overflow-hidden rounded-full bg-wash">
+        <div className="absolute inset-y-0 left-0 bg-celeste" style={{ width: `${before}%` }} />
+        <div className="hatched absolute inset-y-0 text-ink" style={{ left: `${before}%`, width: `${added}%` }} />
+        {ladder.steps.slice(0, -1).map((step) => (
+          <div
+            key={step.letter}
+            className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-card"
+            style={{ left: `${share(step.limit)}%` }}
+          />
+        ))}
+      </div>
+      {/* Each letter under its own stretch of the bar */}
+      <div aria-hidden="true" className="relative mt-1.5 h-4 text-xs">
+        {ladder.steps.map((step, index) => {
+          const start = index === 0 ? 0 : share(ladder.steps[index - 1].limit);
+          const reached = step.letter === check.category_before || step.letter === check.category_after;
+          return (
+            <span
+              key={step.letter}
+              className={cn(
+                "absolute -translate-x-1/2",
+                reached ? "font-semibold text-foreground" : "text-muted-foreground",
+              )}
+              style={{ left: `${(start + share(step.limit)) / 2}%` }}
+            >
+              {step.letter}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function CategoryFigure({ check }: { check: IssueCheck }) {
   const { category_after: after, category_left: left } = check;
   const change = categoryChange(check);
   if (after === null) {
     return (
-      <div className="min-w-0 flex-1 basis-60">
+      <div className="min-w-0">
         <p className="text-[13px] text-muted-foreground">Categoría</p>
         <p className="mt-0.5 text-sm">Todavía no hay una proyección para la próxima recategorización.</p>
       </div>
@@ -165,7 +222,7 @@ function CategoryFigure({ check }: { check: IssueCheck }) {
     : `Seguís proyectando ${after} para la próxima recategorización.`;
   if (left === null) {
     return (
-      <div className="min-w-0 flex-1 basis-60">
+      <div className="min-w-0">
         <p className="text-[13px] text-muted-foreground">Categoría</p>
         <p className="mt-0.5 text-sm">{projection}</p>
       </div>
@@ -183,9 +240,9 @@ function CategoryFigure({ check }: { check: IssueCheck }) {
 }
 
 /**
- * What the invoice does to the Monotributo figures: how far the rolling total
- * gets from the K limit (the only alarm) and how much is left in the
- * projected category (information).
+ * What the invoice does to the Monotributo figures, each on its own scale:
+ * how far the rolling total gets from the K limit (the only alarm) and where
+ * the recategorization total lands on the category table (information).
  */
 export function MonotributoCheck({ check }: { check: IssueCheck }) {
   if (!check.judged || check.limit_k === null) {
@@ -217,28 +274,34 @@ export function MonotributoCheck({ check }: { check: IssueCheck }) {
       <h2 id="check-title" className="text-base font-semibold">
         Monotributo con esta factura
       </h2>
-      <div role="img" aria-label={summary} className="mt-3.5 flex h-3 overflow-hidden rounded-full bg-wash">
-        <div className={LEVEL_FILL[check.level_after ?? "safe"]} style={{ width: `${before}%` }} />
-        <div className="hatched text-ink" style={{ width: `${added}%` }} />
-      </div>
-      <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground tabular-nums">
-        <p>0</p>
-        <p>Límite K: {formatArs(check.limit_k)}</p>
-      </div>
-
       {check.exceeds_k && (
-        <p className="mt-4 flex items-start gap-2 rounded-md bg-status-danger-tint px-3 py-2 text-sm font-medium text-status-danger">
+        <p className="mt-3.5 flex items-start gap-2 rounded-md bg-status-danger-tint px-3 py-2 text-sm font-medium text-status-danger">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           Con esta factura superás el límite de la categoría K: quedás excluido del Monotributo desde ese día.
         </p>
       )}
 
-      <div className="mt-4 flex flex-wrap gap-x-8 gap-y-4">
-        <ExclusionFigure check={check} />
-        <CategoryFigure check={check} />
+      <div className="mt-3.5 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div>
+            <div role="img" aria-label={summary} className="flex h-3 overflow-hidden rounded-full bg-wash">
+              <div className={LEVEL_FILL[check.level_after ?? "safe"]} style={{ width: `${before}%` }} />
+              <div className="hatched text-ink" style={{ width: `${added}%` }} />
+            </div>
+            <div className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground tabular-nums">
+              <p>0</p>
+              <p>Límite K: {formatArs(check.limit_k)}</p>
+            </div>
+          </div>
+          <ExclusionFigure check={check} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-3">
+          {check.ladder && <CategoryLadder ladder={check.ladder} check={check} />}
+          <CategoryFigure check={check} />
+        </div>
       </div>
       <p className="mt-4 text-xs text-muted-foreground">
-        Las facturas que todavía no bloqueaste también están contadas.
+        La parte rayada es esta factura. Las facturas que todavía no bloqueaste también están contadas.
       </p>
     </Panel>
   );

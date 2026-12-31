@@ -19,6 +19,16 @@ export const issueCheckSchema = z.object({
   /** Once issued: pesos left before K (negative: over) and before the projection moves up. */
   left_to_k: z.string().nullable(),
   category_left: z.string().nullable(),
+  /** The recategorization total on the category table, without and with the invoice (null: nothing to compare). */
+  ladder: z
+    .object({
+      /** A to K, each with its annual limit. */
+      steps: z.array(z.object({ letter: z.string(), limit: z.string() })).min(1),
+      total_before: z.string(),
+      total_after: z.string(),
+      annualized: z.boolean(),
+    })
+    .nullable(),
 });
 
 export const issuePreviewSchema = z.object({

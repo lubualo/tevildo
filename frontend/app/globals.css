@@ -2,6 +2,14 @@
 @import "tw-animate-css";
 
 /*
+ * Tevildo has one theme, a light one. The shadcn components carry `dark:`
+ * styles, and by default those follow the system setting: on a computer in
+ * dark mode the fields and outline buttons turned grey, as if disabled. They
+ * now apply only under a `.dark` class, which nothing sets.
+ */
+@custom-variant dark (&:is(.dark *));
+
+/*
  * Tevildo's visual system: a calm fiscal ledger. Paper and ink, one sober
  * celeste for interaction and "your category", and status colors reserved for
  * the exclusion state (the only real alert in the Monotributo rules).
@@ -54,6 +62,7 @@
 }
 
 :root {
+  color-scheme: light; /* native controls (date picker, scrollbars) too */
   --paper: #f6f7f5;
   --surface: #ffffff;
   --wash: #edefec;

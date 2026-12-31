@@ -723,12 +723,25 @@ def test_projection_reaching_k_exactly_is_not_passing_it():
 def test_projection_shows_the_category_moving_up():
     check = check_issue(TODAY, PROFILE, [_invoice("2026-08-01", "9000000")], [_table()], TODAY, Decimal("5000000"), NOW)
     assert (check.category_before, check.category_after) == ("A", "B")
+    # The ladder: the recategorization total on the table, without and with the invoice
+    assert check.ladder.limits == _table().limits and not check.ladder.annualized
+    assert (check.ladder.total_before, check.ladder.total_after) == (Decimal("9000000"), Decimal("14000000"))
+
+
+def test_ladder_uses_the_annualized_total():
+    started_in_july = Profile("Ana", "C", "services", date(2026, 7, 1))
+    check = check_issue(
+        TODAY, started_in_july, [_invoice("2026-08-01", "3000000")], [_table()], TODAY, Decimal("1000000"), NOW
+    )
+    # 6 months of activity: every peso counts double against the annual limits
+    assert check.ladder.annualized
+    assert (check.ladder.total_before, check.ladder.total_after) == (Decimal("6000000"), Decimal("8000000"))
 
 
 def test_projection_without_category_tables_isnt_judged():
     check = check_issue(TODAY, PROFILE, [], [], TODAY, Decimal("5000000"), NOW)
     assert not check.judged and not check.exceeds_k and check.percent_after is None
-    assert check.left_to_k is None and check.category_left is None
+    assert check.left_to_k is None and check.category_left is None and check.ladder is None
 
 
 # --- The API ----------------------------------------------------------------------------------------
@@ -788,6 +801,11 @@ def test_api_preview_says_what_is_left(issuance_api, issuer, factura_c, category
     check = shown["check"]
     assert check["judged"] and Decimal(check["left_to_k"]) == Decimal(check["limit_k"]) - Decimal("160000.00")
     assert check["category_after"] and Decimal(check["category_left"]) > 0
+    ladder = check["ladder"]
+    assert [step["letter"] for step in ladder["steps"]] == list("ABCDEFGHIJK")
+    assert ladder["steps"][-1]["limit"] == f"{Decimal(check['limit_k']):.2f}"
+    # The issuer started in February: 11 months of activity, so the total is annualized (× 12 / 11)
+    assert ladder["annualized"] and (ladder["total_before"], ladder["total_after"]) == ("0.00", "174545.45")
 
 
 def test_api_reports_why_nothing_was_sent(issuance_api, arca, issuer, factura_e):

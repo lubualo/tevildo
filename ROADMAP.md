@@ -405,6 +405,8 @@ Decided 2026-12-20, after checking the manuals (WSFEXv1 3.1.1, WSFEv1 4.8, QR sp
 - [x] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF; unknown-result screen with "Consultar a ARCA"
 - [x] The preview says what is left: pesos before K and before the projected category moves up (`left_to_k`, `category_left`)
 - [x] The confirmation says when the invoice moves the projected category (information only, no acknowledgement)
+- [x] The preview draws the category ladder: the recategorization total on the table from A to K, without and with the invoice (`check.ladder`)
+- [x] Fields and outline buttons no longer turn grey on a computer in dark mode (the app has one light theme; `dark:` styles need a `.dark` class)
 - [x] Emisiones (every issuance, unresolved first), conflict screen (sent vs found, dismiss with a note), "Completar" for a missing PDF, banner in Facturas while one is unresolved
 - [x] Issued invoices: "Emitida" + "Prueba" badges, CAE, due date, punto de venta and a link to the issuance (`point_of_sale`, `arca_environment`, `issuance` in the invoice API)
 - [x] PDF redesigned (same fields and legends, IBM Plex Sans embedded, still deterministic)

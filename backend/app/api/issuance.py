@@ -65,6 +65,20 @@ class DismissBody(BaseModel):
     note: Annotated[str, Field(min_length=service.MIN_NOTE_LENGTH, max_length=2000)]
 
 
+class LadderStep(BaseModel):
+    letter: str
+    limit: str
+
+
+class LadderResponse(BaseModel):
+    """The recategorization total on the category table, without and with the invoice."""
+
+    steps: list[LadderStep]  # A to K, each with its annual limit
+    total_before: str
+    total_after: str
+    annualized: bool
+
+
 class CheckResponse(BaseModel):
     judged: bool
     # Decimal strings; money never travels as a float
@@ -81,6 +95,7 @@ class CheckResponse(BaseModel):
     # before the projected category moves up
     left_to_k: str | None
     category_left: str | None
+    ladder: LadderResponse | None
 
 
 class PreviewResponse(BaseModel):
@@ -170,6 +185,12 @@ def _iso(moment: datetime | None) -> str | None:
 def _check(check: IssueCheck) -> CheckResponse:
     def text(value: Decimal | None) -> str | None:
         return None if value is None else f"{value:f}"
+    ladder = check.ladder and LadderResponse(
+        steps=[LadderStep(letter=letter, limit=f"{limit:.2f}") for letter, limit in sorted(check.ladder.limits.items())],
+        total_before=f"{check.ladder.total_before:.2f}",
+        total_after=f"{check.ladder.total_after:.2f}",
+        annualized=check.ladder.annualized,
+    )
     return CheckResponse(
         judged=check.judged,
         limit_k=text(check.limit_k),
@@ -183,6 +204,7 @@ def _check(check: IssueCheck) -> CheckResponse:
         category_after=check.category_after,
         left_to_k=text(check.left_to_k),
         category_left=text(check.category_left),
+        ladder=ladder,
     )
 
 

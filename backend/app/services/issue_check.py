@@ -9,7 +9,8 @@ windows (services/windows.py). Two questions:
   own date (art. 20 a: at each new income) and at today's, against the table
   in force on each day. Passing K needs an explicit acknowledgement to issue.
 - Recategorización: which category does the current semester window project,
-  before and after? Information only.
+  before and after, and where does its total sit on the category table (the
+  ladder)? Information only.
 
 Pure on top of build_status(); load_issue_check() reads what it needs.
 """
@@ -40,6 +41,16 @@ CENTS = Decimal("0.01")
 
 
 @dataclass(frozen=True)
+class CategoryLadder:
+    """The current recategorization total on the category table, without and with the invoice."""
+
+    limits: dict[str, Decimal]  # letter -> annual limit, A to K
+    total_before: Decimal  # the figure compared with the table (annualized when it applies)
+    total_after: Decimal
+    annualized: bool
+
+
+@dataclass(frozen=True)
 class IssueCheck:
     judged: bool  # False: no category table in force (load the categories first)
     limit_k: Decimal | None
@@ -54,6 +65,7 @@ class IssueCheck:
     # What is left once this invoice is issued (pessimistic, like the totals above)
     left_to_k: Decimal | None  # ARS still billable before passing K (< 0: over)
     category_left: Decimal | None  # ARS still billable before the projection moves up a category
+    ladder: CategoryLadder | None  # None: the recategorization has nothing to compare
 
 
 def _pessimistic(invoices: list[InvoiceRecord], locked_at: datetime) -> list:
@@ -99,7 +111,18 @@ def check_issue(
         check = status.current_recategorization
         return check.projected_category if check.applies else None
 
+    recategorization_before = status_before.current_recategorization
     recategorization_after = status_after.current_recategorization
+    ladder = (
+        CategoryLadder(
+            limits=recategorization_after.table.limits,
+            total_before=recategorization_before.computed_total,
+            total_after=recategorization_after.computed_total,
+            annualized=recategorization_after.annualized,
+        )
+        if recategorization_after.applies and recategorization_after.table is not None
+        else None
+    )
     return IssueCheck(
         judged=table is not None,
         limit_k=table.limit_k if table else None,
@@ -113,6 +136,7 @@ def check_issue(
         category_after=projected(status_after),
         left_to_k=(table.limit_k - total_after).quantize(CENTS, ROUND_FLOOR) if table else None,
         category_left=recategorization_after.headroom_next if recategorization_after.applies else None,
+        ladder=ladder,
     )
 
 

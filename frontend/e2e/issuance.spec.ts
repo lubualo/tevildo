@@ -19,6 +19,19 @@ type Json = Record<string, unknown>;
 
 let templateId = "";
 
+// Annual limits A to K; F ends at 41.67 M and K at the K limit
+const LIMITS = [
+  "8992597.87", "13175201.52", "18473166.15", "22934610.05", "26977793.60", "33809379.57",
+  "40431835.35", "61344853.64", "68664410.05", "78632948.76", "94805682.90",
+];
+
+const ladder = (before: string, after: string): Json => ({
+  steps: LIMITS.map((limit, index) => ({ letter: "ABCDEFGHIJK"[index], limit })),
+  total_before: before,
+  total_after: after,
+  annualized: false,
+});
+
 const check = (changes: Json = {}): Json => ({
   judged: true,
   limit_k: "94805682.90",
@@ -32,6 +45,7 @@ const check = (changes: Json = {}): Json => ({
   category_after: "F",
   left_to_k: "31644454.90",
   category_left: "2310400.00",
+  ladder: ladder("34000000.00", "39361228.00"),
   ...changes,
 });
 
@@ -289,12 +303,25 @@ test("issue a Factura E from a template: preview, confirm, CAE", async ({ page }
 
 test("an invoice that moves the projected category says so before confirming", async ({ page }) => {
   const arca = await fakeIssuanceApi(page, {
-    preview: preview({ check: check({ category_before: "F", category_after: "G", category_left: "8400000.00" }) }),
+    preview: preview({
+      check: check({
+        category_before: "F",
+        category_after: "G",
+        category_left: "8400000.00",
+        ladder: ladder("38000000.00", "43361228.00"),
+      }),
+    }),
   });
   await openPreview(page);
-  await expect(page.getByRole("region", { name: "Monotributo con esta factura" })).toContainText(
-    "La proyección para la próxima recategorización pasa de F a G.",
-  );
+  const monotributo = page.getByRole("region", { name: "Monotributo con esta factura" });
+  await expect(monotributo).toContainText("La proyección para la próxima recategorización pasa de F a G.");
+  // The ladder draws it: the total on the category table, without and with the invoice
+  await expect(
+    monotributo.getByRole("img", {
+      name: "Categoría: el total de la recategorización pasa de $ 38.000.000,00 a $ 43.361.228,00; la proyección pasa de F a G",
+    }),
+  ).toBeVisible();
+  await expect(monotributo.getByTestId("category-ladder")).toContainText("ABCDEFGHIJK");
 
   await page.getByRole("button", { name: "Emitir en ARCA de prueba" }).click();
   const dialog = page.getByRole("alertdialog");
@@ -307,6 +334,16 @@ test("an invoice that moves the projected category says so before confirming", a
   expect(await overflowsHorizontally(page)).toBe(false);
   await dialog.getByRole("button", { name: "Cancelar" }).click();
   expect(arca.calls.issue).toEqual([]);
+});
+
+test("fields stay light on a computer in dark mode", async ({ page }) => {
+  // The app has one theme: the components' dark styles used to follow the system and grey the fields
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/invoices/issue");
+  await expect(page.getByRole("combobox", { name: "Plantilla" })).toContainText("Acme mensual");
+  const transparent = "rgba(0, 0, 0, 0)";
+  await expect(page.getByLabel("Monto en US$")).toHaveCSS("background-color", transparent);
+  await expect(page.getByRole("combobox", { name: "Plantilla" })).toHaveCSS("background-color", transparent);
 });
 
 test("passing K asks for an explicit acknowledgement; missing data and an open issuance block", async ({ page }) => {
