@@ -16,7 +16,7 @@ from datetime import date
 from io import BytesIO
 from typing import List
 
-from app.models.invoice import Invoice
+from app.models.invoice import CREDIT_NOTE, Invoice
 from app.models.arca_issuance import ArcaIssuance
 from app.models.invoice_template import InvoiceTemplate
 from app.models.settings import UserSettings
@@ -71,6 +71,12 @@ def _safe(value: str | None, fallback: str = "unknown") -> str:
     return (value or fallback).replace("/", "-").replace("\\", "-")
 
 
+def _file_number(inv: Invoice) -> str:
+    """Number for a file name. A credit note has its own numbering, so it could repeat an invoice's."""
+    prefix = "NC-" if inv.document_kind == CREDIT_NOTE else ""
+    return prefix + _safe(inv.invoice_number)
+
+
 class ZipExportGenerator:
     """Accountant ZIP: PDFs of the windows' locked invoices grouped by month, Excel report, README."""
 
@@ -101,7 +107,7 @@ class ZipExportGenerator:
                 # Format: YYYY-MM/YYYY-MM-DD_InvoiceNumber_Client.pdf
                 folder = (inv.issue_date or "no-date")[:7]
                 client = _safe((inv.client_name or "unknown")[:30])
-                filename = f"{inv.issue_date}_{_safe(inv.invoice_number)}_{client}.pdf"
+                filename = f"{inv.issue_date}_{_file_number(inv)}_{client}.pdf"
                 zf.writestr(f"{folder}/{filename}", content)
 
             excel = ExcelReportGenerator(invoices=self.invoices, status=self.status)
@@ -121,9 +127,10 @@ class ZipExportGenerator:
 
 Company: {company}
 Generated: {self.status.today:%d/%m/%Y} (Argentina)
-Invoices: {len(self.invoices)} locked invoices issued {date_from:%d/%m/%Y} - {date_to:%d/%m/%Y},
+Invoices: {len(self.invoices)} locked invoices and credit notes issued {date_from:%d/%m/%Y} - {date_to:%d/%m/%Y},
 the span of the Monotributo windows below. Unlocked invoices are counted as
-pending and are not included.
+pending and are not included. An invoice does not count in a window that also
+holds its credit note (files named NC-...); the Invoices sheet says which.
 
 {summary_text(self.status)}
 
@@ -173,7 +180,7 @@ class BackupExportGenerator:
                     continue
                 status = inv.status or "unknown"
                 issue_date = inv.issue_date or "no-date"
-                zf.writestr(f"pdfs/{status}/{issue_date}_{_safe(inv.invoice_number)}.pdf", content)
+                zf.writestr(f"pdfs/{status}/{issue_date}_{_file_number(inv)}.pdf", content)
 
             zf.writestr("data/invoices.json", json.dumps([self._invoice_data(i) for i in self.invoices], indent=2))
 
@@ -215,6 +222,8 @@ class BackupExportGenerator:
             "fx_date": inv.fx_date,
             "fx_source": inv.fx_source,
             "arca_environment": inv.arca_environment,
+            "document_kind": inv.document_kind,
+            "cancels_invoice_id": inv.cancels_invoice_id,
             "locked_at": inv.locked_at.isoformat() if inv.locked_at else None,
             "uploaded_at": inv.uploaded_at.isoformat() if inv.uploaded_at else None,
         }

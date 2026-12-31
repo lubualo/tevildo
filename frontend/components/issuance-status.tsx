@@ -10,13 +10,18 @@ const TONES: Record<Tone, string> = {
 };
 
 /** The state of an issuance in the user's words; the ones that ask for action stand out. */
-export function issuanceStatus(issuance: Pick<Issuance, "state" | "pdf_missing" | "resolution_note">): {
+type StatusFields = Pick<Issuance, "state" | "pdf_missing" | "resolution_note" | "verification">;
+
+export function issuanceStatus(issuance: StatusFields): {
   label: string;
   tone: Tone;
 } {
   switch (issuance.state) {
     case "authorized":
-      return issuance.pdf_missing ? { label: "Falta el PDF", tone: "attention" } : { label: "Autorizada", tone: "neutral" };
+      if (issuance.pdf_missing) return { label: "Falta el PDF", tone: "attention" };
+      // ARCA authorized it, but shows something else under that number: a person has to look
+      if (issuance.verification?.outcome === "mismatch") return { label: "No coincide con ARCA", tone: "attention" };
+      return { label: "Autorizada", tone: "neutral" };
     case "rejected":
       return { label: "Rechazada", tone: "quiet" };
     case "not_issued":
@@ -29,7 +34,7 @@ export function issuanceStatus(issuance: Pick<Issuance, "state" | "pdf_missing" 
   }
 }
 
-export function IssuanceStatus({ issuance }: { issuance: Pick<Issuance, "state" | "pdf_missing" | "resolution_note"> }) {
+export function IssuanceStatus({ issuance }: { issuance: StatusFields }) {
   const { label, tone } = issuanceStatus(issuance);
   return (
     <span

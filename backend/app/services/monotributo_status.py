@@ -43,6 +43,7 @@ from app.services.windows import (
     WindowTotals,
     exclusion_window,
     is_audited,
+    is_credit_note,
     monotributo_windows,
     recategorization_deadline,
     window_totals,
@@ -67,6 +68,7 @@ LESS_THAN_A_SEMESTER = (
 
 
 class InvoiceRecord(InvoiceAmounts, Protocol):
+    """An invoice or a credit note, as the windows and the history peak read it."""
     invoice_number: str | None
 
 
@@ -218,10 +220,14 @@ def check_exclusion(
     percentage = percent(totals.locked_total, table.limit_k)
     with_pending = percent(totals.locked_total + totals.pending_total, table.limit_k)
 
-    # Art. 20 a): judged at each new income, against K of the table in force that day
+    # Art. 20 a): judged at each new income, against K of the table in force that day.
+    # Credit notes are no income: they only take their invoice out of the rolling
+    # totals that contain both (services/windows.py).
     locked = [inv for inv in invoices if is_audited(inv) and inv.issue_date]
     peak, unjudged, breached_in_window = None, [], False
     for inv in locked:
+        if is_credit_note(inv):
+            continue
         issued = date.fromisoformat(inv.issue_date)
         then = table_at(tables, issued)
         if then is None:
@@ -350,7 +356,7 @@ def load_tables(conn: Session | Connection, income_type: str) -> list[CategoryTa
 
 
 def load_invoices(conn: Session | Connection) -> list[InvoiceRecord]:
-    """Every invoice with an issue date (the history peak needs all of them)."""
+    """Every invoice and credit note with an issue date (the history peak needs all of them)."""
     return list(
         conn.execute(
             select(Invoice.__table__).where(Invoice.issue_date.isnot(None)).order_by(Invoice.issue_date)
@@ -383,6 +389,7 @@ def _window_json(totals: WindowTotals) -> dict:
         "pending_total_ars": money(totals.pending_total),
         "pending_count": len(totals.pending),
         "pending_without_amount": totals.pending_without_amount,
+        "cancelled_count": len(totals.cancelled),
     }
 
 

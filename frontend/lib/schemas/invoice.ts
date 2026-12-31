@@ -14,9 +14,24 @@ export const invoiceFormSchema = z.object({
   fx_date: z.string().optional(),
   fx_source: z.string().optional(),
   notes: z.string().optional(),
+  document_kind: z.string().optional(),
+  // "" while a credit note isn't linked to the invoice it cancels
+  cancels_invoice_id: z.string().optional(),
 });
 
 export type InvoiceFormData = z.infer<typeof invoiceFormSchema>;
+
+export const INVOICE = "invoice";
+export const CREDIT_NOTE = "credit_note";
+
+/** The other document of a cancellation, as far as a link needs it. */
+export interface LinkedDocument {
+  id: string;
+  invoice_type: string | null;
+  invoice_number: string | null;
+  issue_date: string | null;
+  locked_at: string | null;
+}
 
 // API response types
 export interface Invoice {
@@ -42,6 +57,25 @@ export interface Invoice {
   // Issued through ARCA by the app: "homologacion" (a test invoice) or "produccion"
   arca_environment: string | null;
   issuance: { id: string; cae: string | null; cae_due_date: string | null } | null;
+  // "invoice" or "credit_note" (a nota de crédito, which cancels one invoice in full)
+  document_kind: string;
+  cancels_invoice_id: string | null;
+  // Credit note: the invoice it cancels. Invoice: the credit note that cancels it
+  cancels: LinkedDocument | null;
+  cancelled_by: LinkedDocument | null;
+}
+
+export function isCreditNote(invoice: Pick<Invoice, "document_kind">): boolean {
+  return invoice.document_kind === CREDIT_NOTE;
+}
+
+/** Cancelled for good: its credit note is locked, so it no longer counts with it. */
+export function isCancelled(invoice: Pick<Invoice, "cancelled_by">): boolean {
+  return Boolean(invoice.cancelled_by?.locked_at);
+}
+
+export function documentName(invoice: Pick<Invoice, "document_kind">): string {
+  return isCreditNote(invoice) ? "Nota de crédito" : "Factura";
 }
 
 export interface ParsedDataAttempt {
@@ -64,6 +98,9 @@ export interface ParsedDataAttempt {
     fx_source?: string;
     cae?: string;
     notes?: string;
+    document_kind?: string;
+    // Credit notes: the number of the invoice the PDF says it cancels
+    cancels_number?: string | null;
   };
 }
 
@@ -76,6 +113,7 @@ export const LOCK_FIELD_LABELS: Record<string, string> = {
   total_original: "total en moneda original",
   fx_rate: "tipo de cambio",
   total_ars: "total en pesos",
+  cancels_invoice_id: "factura que anula",
 };
 
 /** Form values exactly as the saved invoice would populate them. */
@@ -92,6 +130,8 @@ export function formFromInvoice(invoice: Invoice): InvoiceFormData {
     fx_rate: invoice.fx_rate?.toString() || "",
     fx_source: invoice.fx_source || "",
     notes: invoice.notes || "",
+    document_kind: invoice.document_kind || INVOICE,
+    cancels_invoice_id: invoice.cancels_invoice_id || "",
   };
 }
 

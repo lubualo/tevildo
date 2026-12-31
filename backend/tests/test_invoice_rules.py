@@ -16,6 +16,8 @@ def _invoice(**overrides) -> SimpleNamespace:
         "total_original": None,
         "fx_rate": None,
         "total_ars": Decimal("150000.00"),
+        "document_kind": "invoice",
+        "cancels_invoice_id": None,
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)

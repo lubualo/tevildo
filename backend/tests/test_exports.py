@@ -119,7 +119,7 @@ def test_accountant_zip_readme_has_the_window_summary(tmp_path):
     assert "Exclusión: últimos 12 meses (01/12/2025–13/12/2026)" in readme
     assert "Recategorización en curso (ene–dic 2026)" in readme
     assert "Total facturas bloqueadas: ARS 1.885.875,00" in readme
-    assert "1 locked invoices issued 01/07/2025 - 31/12/2026" in readme
+    assert "1 locked invoices and credit notes issued 01/07/2025 - 31/12/2026" in readme
 
 
 def test_accountant_zip_with_no_invoices(tmp_path):

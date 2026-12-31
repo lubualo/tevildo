@@ -49,6 +49,7 @@ make shell       # Open bash shell in backend container
 # Database
 make migration msg="describe change"  # Generate new migration
 make migrate                          # Apply pending migrations
+make seed                             # Fill an empty local database: Ajustes, categories, two test templates
 make db-shell                         # psql into the dev database
 make db-reset                         # Drop + recreate schema, migrate (destructive!)
 make copy-sqlite                      # One-time copy of legacy backend/data/app.db into Postgres
@@ -121,6 +122,8 @@ The browser only talks to the Next.js origin. `/api/*` is proxied to FastAPI by 
 
 Locking (`locked_at`) is separate from status and is irreversible: a locked invoice can't be updated or deleted. Only complete invoices can be locked (`services/invoice_rules.py`: issue date, type, number, currency, ARS total; plus original total and FX rate for foreign currency). API responses expose `missing_lock_fields` so the UI shows the same rule.
 
+A cancelled sale is never edited or deleted: its nota de crédito is a second row of `invoice` (`document_kind = 'credit_note'`, `cancels_invoice_id`), uploaded as a PDF and locked against its locked invoice (same type, currency and full amount). The invoice then shows as "Anulada" (step 8.5; ARCHITECTURE.md "Credit notes").
+
 ### Data Model Critical Concepts
 
 **Snapshot Philosophy (VERY IMPORTANT):**
@@ -140,11 +143,11 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - `services/pdf_parser.py` - Extracts structured data from invoice PDFs (best-effort, not authoritative); takes bytes or a path
 - `services/storage.py` - `Storage` protocol with `LocalStorage` and `BlobStorage`; write-once objects, SHA-256 verified on every read (`read_verified`)
 - `services/arca_scraper.py` - Parses ARCA's public Monotributo category table
-- `services/windows.py` - The Monotributo windows (exclusión: rolling 12 months; recategorización: closed semesters) and Argentina's date; every report gets its windows here
+- `services/windows.py` - The Monotributo windows (exclusión: rolling 12 months; recategorización: closed semesters), Argentina's date, and the credit-note rule (`window_totals`: an invoice doesn't count in a window that also holds its locked credit note); every report gets its windows and totals here
 - `services/monotributo_status.py` - Windows judged against the category tables (exclusion vs K, projected category, annualization, headroom); used by the usage endpoint, exports, `copy_data` and `verify_deployment`
 - `services/excel_report.py`, `services/zip_export.py` - Accountant exports
 - `services/fx_reference.py` - Dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos fallback), stored append-only in `fx_reference_rate`. **Display only**: never feeds invoices, windows or exports (DATA_MODEL.md §11)
-- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate), `credentials.py` (certificate + key, checked together), `soap.py` (zeep over `transport.py`, WSDLs in `wsdl/`), `wsaa.py` (signed login), `tickets.py` (the current access ticket, one login at a time), `wsfe.py` / `wsfex.py` (Factura C / E: build, send, judge, find, ARCA's rate), `authorization.py` (authorized / rejected / unknown), `environment.py` (`ACTIVE_ENVIRONMENT`; PRODUCCION refused), `issuance.py` (preview, issue, resolve, dismiss, complete; protocol in ARCHITECTURE.md "Issuing an invoice"), `last_numbers.py`, `codes.py` (ARCA's code lists, kept in `codes.json`). Homologación only
+- `services/arca/` - ARCA web services: `transport.py` (endpoints, ARCA-only TLS context, timeouts), `request_log.py` (every call appended to `arca_request_log`, secrets redacted), `health.py` (connection checks without a certificate), `credentials.py` (certificate + key, checked together), `soap.py` (zeep over `transport.py`, WSDLs in `wsdl/`), `wsaa.py` (signed login), `tickets.py` (the current access ticket, one login at a time), `wsfe.py` / `wsfex.py` (Factura C / E: build, send, judge, find, ARCA's rate), `authorization.py` (authorized / rejected / unknown), `environment.py` (`ACTIVE_ENVIRONMENT`; PRODUCCION refused), `issuance.py` (preview, issue, resolve, dismiss, complete, verify: the read-back of an authorized invoice; protocol in ARCHITECTURE.md "Issuing an invoice"), `last_numbers.py`, `codes.py` (ARCA's code lists, kept in `codes.json`). Homologación only
 - `services/issue_check.py` - Monotributo check before issuing (rolling total with the new invoice vs K, projected category, what is left of each)
 - `services/invoice_pdf.py` - PDF of an issued invoice (reportlab, deterministic, IBM Plex Sans from `services/fonts/`) with ARCA's QR code
 - `services/templates.py` - Invoice template rules (which client fields E and C need); templates are archived, never deleted
@@ -155,11 +158,11 @@ Locking (`locked_at`) is separate from status and is irreversible: a locked invo
 - Category tables (`monotributo_category_version`) are **immutable once created**
 - New regulatory changes create new versions, never modify existing ones
 - Calculations always reference the invoice issue date and the category table valid at that time
-- Two windows (DATA_MODEL.md §7): exclusión (rolling, against category K: the only warning/danger) and recategorización (12 closed months at each June 30 / December 31: projected category, information only). Locked invoices make the totals; unlocked ones are pending. Window edges are unconfirmed pending the accountant
+- Two windows (DATA_MODEL.md §7): exclusión (rolling, against category K: the only warning/danger) and recategorización (12 closed months at each June 30 / December 31: projected category, information only). Locked invoices make the totals; unlocked ones are pending. Window edges, and the period in which a cancelled sale stops counting, are unconfirmed pending the accountant
 - Split into two tables:
   - `monotributo_category_version` - version metadata (name, validity period)
   - `monotributo_category_limit` - actual limits per category within a version
-- Seeding is explicit (no boot-time network calls): the UI button / `POST /api/monotributo/categories/update`, or `python -m scripts.seed_monotributo_from_arca`
+- Seeding is explicit (no boot-time network calls): the UI button / `POST /api/monotributo/categories/update`, `python -m scripts.seed_monotributo_from_arca`, or `make seed` (local only: also Ajustes and two test templates, made-up unless `backend/data/seed.local.json` has your own)
 
 ## Database Migrations
 
@@ -202,7 +205,7 @@ tevildo/
 │   │   ├── settings.py       # Configuration (pydantic-settings)
 │   │   └── main.py           # FastAPI app, middleware, error handlers
 │   ├── alembic/              # Database migrations
-│   ├── scripts/              # One-shot tools (hash_password, arca_certificate, copy_data, vercel_build, seed, e2e_prepare)
+│   ├── scripts/              # One-shot tools (hash_password, arca_certificate, copy_data, vercel_build, seed_local, seed_monotributo_from_arca, e2e_prepare)
 │   ├── tests/                # pytest suite (unit + integration on Postgres)
 │   └── data/                 # Local storage root (gitignored)
 └── docker-compose.yml

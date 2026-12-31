@@ -34,9 +34,11 @@ from app.services.monotributo_status import (
     percent,
     table_at,
 )
-from app.services.windows import exclusion_window, window_totals
+from app.models.invoice import INVOICE
+from app.services.windows import exclusion_window, is_credit_note, window_totals
 
 CANDIDATE_LABEL = "(esta factura)"
+CANDIDATE_ID = "candidate"  # no stored invoice has it: ids are UUIDs
 CENTS = Decimal("0.01")
 
 
@@ -69,11 +71,19 @@ class IssueCheck:
 
 
 def _pessimistic(invoices: list[InvoiceRecord], locked_at: datetime) -> list:
-    """Every invoice with an ARS amount counted as if locked."""
+    """
+    Every invoice with an ARS amount counted as if locked.
+
+    Credit notes keep their own lock: treating an unlocked one as locked would
+    take its invoice out of the totals, which is the optimistic side.
+    """
     return [
         SimpleNamespace(
-            issue_date=inv.issue_date, total_ars=inv.total_ars, invoice_number=inv.invoice_number,
-            locked_at=inv.locked_at or (locked_at if inv.total_ars is not None else None),
+            id=inv.id, issue_date=inv.issue_date, total_ars=inv.total_ars, invoice_number=inv.invoice_number,
+            document_kind=inv.document_kind, cancels_invoice_id=inv.cancels_invoice_id,
+            locked_at=inv.locked_at or (
+                locked_at if inv.total_ars is not None and not is_credit_note(inv) else None
+            ),
         )
         for inv in invoices
     ]
@@ -99,7 +109,8 @@ def check_issue(
 ) -> IssueCheck:
     before = _pessimistic(invoices, now)
     candidate = SimpleNamespace(
-        issue_date=issue_date.isoformat(), total_ars=total_ars, invoice_number=CANDIDATE_LABEL, locked_at=now
+        id=CANDIDATE_ID, issue_date=issue_date.isoformat(), total_ars=total_ars, invoice_number=CANDIDATE_LABEL,
+        document_kind=INVOICE, cancels_invoice_id=None, locked_at=now,
     )
     after = [*before, candidate]
     status_before = build_status(today, profile, before, tables)

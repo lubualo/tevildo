@@ -13,12 +13,18 @@ from decimal import Decimal
 
 import pdfplumber
 
+from app.models.invoice import CREDIT_NOTE, INVOICE
+
+# ARCA's document codes ("COD. 019"): letter by code, invoices and credit notes
+INVOICE_CODES = {1: "A", 6: "B", 11: "C", 19: "E"}
+CREDIT_NOTE_CODES = {3: "A", 8: "B", 13: "C", 21: "E"}
 
 class InvoiceParser:
     """
     Extracts invoice data from PDF files.
 
-    Designed for Argentine ARCA invoices (Types A, B, C, E).
+    Designed for Argentine ARCA invoices (Types A, B, C, E) and their credit
+    notes (notas de crédito), which carry the number of the invoice they cancel.
     """
 
     def __init__(self, pdf: Union[Path, bytes]):
@@ -54,6 +60,8 @@ class InvoiceParser:
         # Extract individual fields
         result = {
             "success": True,
+            "document_kind": self._extract_document_kind(),
+            "cancels_number": self._extract_cancelled_number(),
             "invoice_type": self._extract_invoice_type(),
             "invoice_number": self._extract_invoice_number(),
             "issue_date": self._extract_issue_date(),
@@ -72,6 +80,26 @@ class InvoiceParser:
 
         return result
 
+    def _document_code(self) -> Optional[int]:
+        """ARCA's document code, printed as "COD. 19" / "COD. 013"."""
+        match = re.search(r'COD\.\s*(\d+)', self.text)
+        return int(match.group(1)) if match else None
+
+    def _extract_document_kind(self) -> str:
+        """Invoice or credit note: by ARCA's code, else by the printed title. Not scored for confidence."""
+        if self._document_code() in CREDIT_NOTE_CODES:
+            return CREDIT_NOTE
+        if self._document_code() in INVOICE_CODES:
+            return INVOICE
+        return CREDIT_NOTE if re.search(r'NOTA DE CR[ÉE]DITO|CREDIT NOTE', self.text, re.IGNORECASE) else INVOICE
+
+    def _extract_cancelled_number(self) -> Optional[str]:
+        """The invoice a credit note cancels, e.g. "Fac E: 00002-00000003". Not scored for confidence."""
+        if self._extract_document_kind() != CREDIT_NOTE:
+            return None
+        match = re.search(r'Fac(?:tura)?\.?\s+[ABCEM]\s*:?\s*(\d{4,5}-\d{8})', self.text)
+        return match.group(1) if match else None
+
     def _extract_invoice_type(self) -> Optional[str]:
         """Extract invoice type (A, B, C, E, M)."""
         # Look for type marker - various formats:
@@ -89,20 +117,9 @@ class InvoiceParser:
             if match:
                 value = match.group(1)
 
-                # Map codes to types
-                code_map = {
-                    "11": "C",
-                    "011": "C",
-                    "19": "E",
-                    "019": "E",
-                    "1": "A",
-                    "001": "A",
-                    "6": "B",
-                    "006": "B",
-                }
-
-                if value in code_map:
-                    value = code_map[value]
+                # Map codes to types (a credit note has the letter of the invoices it cancels)
+                if value.isdigit():
+                    value = (INVOICE_CODES | CREDIT_NOTE_CODES).get(int(value), value)
 
                 if value in "ABCEM":
                     self.confidence["invoice_type"] = 0.95

@@ -110,6 +110,14 @@ const issuance = (changes: Json = {}): Json => ({
   resolved_at: "2026-12-18T15:00:03Z",
   resolve_after: null,
   conflict: null,
+  // Read back from ARCA right after the CAE: the same invoice that was sent
+  verification: {
+    outcome: "verified",
+    checked_at: "2026-12-18T15:00:04Z",
+    found: true,
+    differences: [],
+    retry_failed_at: null,
+  },
   ...changes,
 });
 
@@ -124,6 +132,7 @@ const unanswered = (changes: Json = {}): Json =>
     resolve_after: RESOLVE_AFTER,
     error_code: "timeout",
     error_message: "ARCA no respondió a tiempo.",
+    verification: null,
     ...changes,
   });
 
@@ -134,15 +143,21 @@ interface FakeArca {
   issued: Json;
   /** The answers of "Consultar a ARCA", in order. */
   resolutions: Json[];
-  calls: { preview: unknown[]; issue: unknown[]; resolve: number; dismiss: unknown[] };
+  /** The answers of "Verificar en ARCA", in order. */
+  verifications: Json[];
+  calls: { preview: unknown[]; issue: unknown[]; resolve: number; verify: number; dismiss: unknown[] };
 }
 
-async function fakeIssuanceApi(page: Page, start: Partial<Pick<FakeArca, "preview" | "issued" | "resolutions">> = {}) {
+async function fakeIssuanceApi(
+  page: Page,
+  start: Partial<Pick<FakeArca, "preview" | "issued" | "resolutions" | "verifications">> = {},
+) {
   const arca: FakeArca = {
     preview: start.preview ?? preview(),
     issued: start.issued ?? issuance(),
     resolutions: start.resolutions ?? [],
-    calls: { preview: [], issue: [], resolve: 0, dismiss: [] },
+    verifications: start.verifications ?? [],
+    calls: { preview: [], issue: [], resolve: 0, verify: 0, dismiss: [] },
   };
   await page.route(/\/api\/issuance(\/[^?]*)?$/, (route) => {
     const request = route.request();
@@ -160,6 +175,9 @@ async function fakeIssuanceApi(page: Page, start: Partial<Pick<FakeArca, "previe
     if (path.endsWith("/resolve")) {
       arca.calls.resolve += 1;
       arca.issued = arca.resolutions.shift() ?? arca.issued;
+    } else if (path.endsWith("/verify")) {
+      arca.calls.verify += 1;
+      arca.issued = arca.verifications.shift() ?? arca.issued;
     } else if (path.endsWith("/dismiss")) {
       const body = request.postDataJSON() as { note: string };
       arca.calls.dismiss.push(body);
@@ -169,6 +187,7 @@ async function fakeIssuanceApi(page: Page, start: Partial<Pick<FakeArca, "previe
         cae_due_date: null,
         invoice_id: null,
         resolution_note: body.note,
+        verification: null,
         error_message: "Descartada: lo que ARCA tiene con ese número no es esta factura.",
       });
     }
@@ -291,6 +310,9 @@ test("issue a Factura E from a template: preview, confirm, CAE", async ({ page }
     `/api/invoices/${INVOICE_ID}/pdf`,
   );
   await expect(page.getByText("Prueba", { exact: true })).toBeVisible();
+  // ARCA was asked to show the invoice back, and it is the one that was sent
+  await expect(outcome.getByTestId("verification")).toContainText("Verificada en ARCA");
+  await expect(outcome.getByTestId("verification")).toContainText("tiene la misma factura que enviaste");
   expect(await overflowsHorizontally(page)).toBe(false);
 
   // Emisiones lists it
@@ -462,6 +484,91 @@ test("a conflict shows both sides and is dismissed with a note", async ({ page }
   expect(await overflowsHorizontally(page)).toBe(false);
 });
 
+test("an invoice ARCA shows differently says so, and can be read again", async ({ page }) => {
+  const checkedAt = "2026-12-18T15:00:04Z";
+  const mismatch = {
+    outcome: "mismatch",
+    checked_at: checkedAt,
+    found: true,
+    differences: [{ field: "total", sent: "4500", found: "4600" }],
+    retry_failed_at: null,
+  };
+  const different = issuance({ verification: mismatch });
+  // ARCA not answering a later read says nothing: the difference it showed stays
+  const unanswered = issuance({ verification: { ...mismatch, retry_failed_at: "2026-12-18T15:10:00Z" } });
+  const arca = await fakeIssuanceApi(page, { issued: different, verifications: [unanswered, issuance()] });
+
+  // Emisiones flags it: it is authorized, but a person has to look
+  await page.goto("/invoices/issuances");
+  await expect(page.getByRole("link", { name: /Factura E 00004-00000001/ })).toContainText("No coincide con ARCA");
+
+  await page.goto(`/invoices/issuances/${ISSUANCE_ID}`);
+  const outcome = page.getByRole("region", { name: "ARCA autorizó la factura" });
+  const readBack = outcome.getByTestId("verification");
+  await expect(readBack).toContainText("ARCA tiene datos distintos de los que enviaste");
+  const total = readBack.getByRole("row", { name: /Total/ });
+  await expect(total).toContainText("4500");
+  await expect(total).toContainText("4600");
+  // The invoice itself is untouched: its CAE and its links are still there
+  await expect(outcome).toContainText(CAE);
+  await expect(outcome.getByRole("link", { name: "Ver la factura" })).toBeVisible();
+  expect(await overflowsHorizontally(page)).toBe(false);
+
+  // Reading again is only a question to ARCA: first it doesn't answer, then it shows the same invoice
+  await readBack.getByRole("button", { name: "Verificar de nuevo" }).click();
+  await expect(readBack.getByTestId("unanswered-retry")).toContainText("no respondió");
+  await expect(readBack).toContainText("ARCA tiene datos distintos de los que enviaste");
+  await expect(readBack.getByRole("row", { name: /Total/ })).toContainText("4600");
+  expect(await overflowsHorizontally(page)).toBe(false);
+  await readBack.getByRole("button", { name: "Verificar de nuevo" }).click();
+  await expect(readBack).toContainText("Verificada en ARCA");
+  await expect(readBack.getByTestId("unanswered-retry")).toHaveCount(0);
+  expect(arca.calls.verify).toBe(2);
+  expect(arca.calls.issue).toEqual([]);
+  expect(await overflowsHorizontally(page)).toBe(false);
+});
+
+test("an invoice ARCA didn't show back is still valid, and says it wasn't verified", async ({ page }) => {
+  const unreadable = issuance({
+    verification: {
+      outcome: "failed",
+      checked_at: "2026-12-18T15:00:04Z",
+      found: false,
+      differences: [],
+      retry_failed_at: null,
+    },
+  });
+  await fakeIssuanceApi(page, { issued: unreadable });
+
+  await page.goto("/invoices/issuances");
+  await expect(page.getByRole("link", { name: /Factura E 00004-00000001/ })).toContainText("Autorizada");
+  await page.goto(`/invoices/issuances/${ISSUANCE_ID}`);
+  const readBack = page.getByRole("region", { name: "ARCA autorizó la factura" }).getByTestId("verification");
+  await expect(readBack).toContainText("No se pudo verificar en ARCA");
+  await expect(readBack).toContainText("La factura vale igual");
+  await expect(readBack.getByRole("button", { name: "Verificar de nuevo" })).toBeVisible();
+});
+
+test("a rejected issue is marked as a test request, not as an issued invoice", async ({ page }) => {
+  const rejected = issuance({
+    state: "rejected",
+    cae: null,
+    cae_due_date: null,
+    invoice_id: null,
+    verification: null,
+    error_code: "1500",
+    error_message: "Fecha_cbte fuera de rango",
+  });
+  await fakeIssuanceApi(page, { issued: rejected });
+  await page.goto(`/invoices/issuances/${ISSUANCE_ID}`);
+  await expect(page.getByRole("region", { name: "ARCA rechazó la factura" })).toBeVisible();
+  await expect(page.getByText("Prueba", { exact: true })).toHaveAttribute(
+    "title",
+    "Pedida al ARCA de prueba, sin validez fiscal",
+  );
+  await expect(page.getByTestId("verification")).toHaveCount(0);
+});
+
 test("an issued invoice shows as a test invoice, with its CAE", async ({ page }) => {
   const invoice = {
     id: INVOICE_ID,
@@ -484,6 +591,10 @@ test("an issued invoice shows as a test invoice, with its CAE", async ({ page })
     point_of_sale: "00004",
     arca_environment: "homologacion",
     issuance: { id: ISSUANCE_ID, cae: CAE, cae_due_date: "2026-12-28" },
+    document_kind: "invoice",
+    cancels_invoice_id: null,
+    cancels: null,
+    cancelled_by: null,
   };
   await fakeIssuanceApi(page);
   await page.route(/\/api\/invoices(\?.*)?$/, (route) =>
@@ -509,5 +620,8 @@ test("an issued invoice shows as a test invoice, with its CAE", async ({ page })
     `/invoices/issuances/${ISSUANCE_ID}`,
   );
   await expect(page.getByRole("button", { name: "Guardar" })).toHaveCount(0);
+  // The rate is the one of the day before the invoice, and says so; the client abroad has no CUIT
+  await expect(page.getByText("Cotización del 17/12/2026")).toBeVisible();
+  await expect(page.getByLabel("ID impositivo del cliente")).toHaveValue("12-3456789");
   expect(await overflowsHorizontally(page)).toBe(false);
 });

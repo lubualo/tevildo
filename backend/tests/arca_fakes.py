@@ -187,12 +187,14 @@ def fex_authorize_answer(
 
 def fex_cmp_answer(
     request_id: int, number: int, total: str, rate: str, date: str = "20261218", cae: str = CAE,
-    point_of_sale: int = 4,
+    point_of_sale: int = 4, client: str = "Acme Inc.", tax_id: str = "12-3456789",
 ) -> tuple[int, str]:
+    """As homologación answers (2026-12-31): the client as it was sent, amounts without trailing zeros."""
     return _fex("FEXGetCMP", (
         f"<FEXResultGet><Id>{request_id}</Id><Fecha_cbte>{date}</Fecha_cbte><Cbte_tipo>19</Cbte_tipo>"
         f"<Punto_vta>{point_of_sale}</Punto_vta><Cbte_nro>{number}</Cbte_nro><Tipo_expo>2</Tipo_expo>"
-        f"<Dst_cmp>212</Dst_cmp><Cuit_pais_cliente>0</Cuit_pais_cliente><Moneda_Id>DOL</Moneda_Id>"
+        f"<Dst_cmp>212</Dst_cmp><Cliente>{client}</Cliente><Cuit_pais_cliente>0</Cuit_pais_cliente>"
+        f"<Id_impositivo>{tax_id}</Id_impositivo><Moneda_Id>DOL</Moneda_Id>"
         f"<Moneda_ctz>{rate}</Moneda_ctz><Imp_total>{total}</Imp_total><Idioma_cbte>2</Idioma_cbte>"
         f"<Fch_venc_Cae>{CAE_DUE}</Fch_venc_Cae><Cae>{cae}</Cae><Resultado>A</Resultado></FEXResultGet>"
     ))

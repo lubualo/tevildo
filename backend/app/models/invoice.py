@@ -2,10 +2,16 @@
 Invoice models - core business entities.
 """
 from datetime import datetime, timezone
-from sqlalchemy import CheckConstraint, Column, String, Integer, Numeric, DateTime, ForeignKey, Text
+from sqlalchemy import CheckConstraint, Column, String, Index, Integer, Numeric, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+
+# What the row is. A credit note (nota de crédito) is stored like an invoice:
+# same snapshot, same lock, amounts positive. Its kind says it cancels a sale.
+INVOICE = "invoice"
+CREDIT_NOTE = "credit_note"
+DOCUMENT_KINDS = (INVOICE, CREDIT_NOTE)
 
 
 class Invoice(Base):
@@ -61,6 +67,12 @@ class Invoice(Base):
     # Optional metadata
     notes = Column(Text, nullable=True)
 
+    # "invoice" or "credit_note". A credit note cancels one invoice in full
+    # (cancels_invoice_id; an invoice has at most one). How the pair counts in
+    # the Monotributo windows is decided in services/windows.py.
+    document_kind = Column(String, nullable=False, default=INVOICE, server_default=INVOICE)
+    cancels_invoice_id = Column(String, ForeignKey("invoice.id", name="fk_invoice_cancels_invoice"), nullable=True)
+
     # Foreign Keys
     stored_file_id = Column(
         String,
@@ -89,12 +101,23 @@ class Invoice(Base):
     # The ARCA issuance this invoice was made from (arca_issuance.invoice_id is
     # unique); None for uploaded invoices. Read-only: the issuance owns the link.
     issuance = relationship("ArcaIssuance", uselist=False, viewonly=True)
+    # Credit note -> the invoice it cancels, and that invoice -> its credit note
+    cancels = relationship("Invoice", remote_side=[id], back_populates="cancelled_by", uselist=False)
+    cancelled_by = relationship("Invoice", back_populates="cancels", uselist=False)
 
     __table_args__ = (
         CheckConstraint(
             "arca_environment IS NULL OR arca_environment IN ('homologacion', 'produccion')",
             name="valid_invoice_arca_environment",
         ),
+        CheckConstraint("document_kind IN ('invoice', 'credit_note')", name="valid_invoice_document_kind"),
+        # Only a credit note points to an invoice (it may lack the link until it is reviewed)
+        CheckConstraint(
+            "cancels_invoice_id IS NULL OR document_kind = 'credit_note'", name="valid_invoice_cancels_kind"
+        ),
+        CheckConstraint("cancels_invoice_id IS NULL OR cancels_invoice_id <> id", name="valid_invoice_cancels_other"),
+        # One credit note per invoice
+        Index("uq_invoice_cancels_invoice_id", "cancels_invoice_id", unique=True),
     )
 
     def __repr__(self):

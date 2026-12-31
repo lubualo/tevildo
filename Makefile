@@ -1,4 +1,4 @@
-.PHONY: help up down logs shell migration migrate db-reset db-inspect db-shell copy-sqlite copy-data verify-prod auth-setup arca-cert arca-cert-finish rebuild test e2e clean
+.PHONY: help up down logs shell migration migrate seed db-reset db-inspect db-shell copy-sqlite copy-data verify-prod auth-setup arca-cert arca-cert-finish rebuild test e2e clean
 
 # Default target - show help
 help:
@@ -14,6 +14,7 @@ help:
 	@echo "Database:"
 	@echo "  make migration   - Generate new Alembic migration (requires msg=\"...\")"
 	@echo "  make migrate     - Apply pending migrations"
+	@echo "  make seed        - Fill an empty local database (Ajustes, categories, test templates)"
 	@echo "  make db-inspect  - Show all database tables"
 	@echo "  make db-shell    - Open psql shell for database"
 	@echo "  make db-reset    - Reset database (destroy + recreate)"
@@ -60,6 +61,12 @@ endif
 # Apply pending migrations
 migrate:
 	docker compose run --rm migrate
+
+# Fill what is empty in the local database: Ajustes, the category table (from
+# ARCA's page) and two test templates. Made-up data unless
+# backend/data/seed.local.json has your own (see scripts/seed_local.py).
+seed:
+	docker compose exec backend python -m scripts.seed_local
 
 # Reset database - cross-platform version
 db-reset:

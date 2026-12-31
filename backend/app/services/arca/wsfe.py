@@ -179,6 +179,8 @@ def find(
             service_from=arca_date(found.FchServDesde), service_to=arca_date(found.FchServHasta),
             result=found.Resultado,
         ),
+        # The client is in the fields above: a Factura C names it by its document
+        identity=comparable(invoice_type=found.CbteTipo, point_of_sale=found.PtoVta, number=found.CbteDesde),
         cae=str(found.CodAutorizacion) if found.CodAutorizacion else None,
         cae_due_date=due,
         raw=as_data(found),
@@ -194,3 +196,9 @@ def expected(request: dict) -> dict[str, str]:
         service_from=arca_date(sent["FchServDesde"]), service_to=arca_date(sent["FchServHasta"]),
         result=APPROVED,
     )
+
+
+def expected_identity(request: dict) -> dict[str, str]:
+    """Which invoice FECompConsultar must show for the request that was sent."""
+    header, sent = request["FeCabReq"], request["FeDetReq"]["FECAEDetRequest"][0]
+    return comparable(invoice_type=header["CbteTipo"], point_of_sale=header["PtoVta"], number=sent["CbteDesde"])

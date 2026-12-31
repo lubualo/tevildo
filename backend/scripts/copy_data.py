@@ -256,6 +256,9 @@ def copy_rows(source: Connection, target: Connection) -> dict[str, int]:
     counts = {}
     for table in TABLES:
         rows = [_normalize(table, dict(r)) for r in source.execute(select(table)).mappings()]
+        if table is Invoice.__table__:
+            # A credit note points at its invoice (same table): invoices go in first
+            rows.sort(key=lambda row: row["cancels_invoice_id"] is not None)
         if rows:
             target.execute(table.insert(), rows)
         counts[table.name] = len(rows)

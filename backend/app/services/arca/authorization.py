@@ -59,6 +59,9 @@ class AuthorizeAnswer:
 class FoundInvoice:
     """An invoice ARCA has, reduced to what Tevildo compares with what it sent."""
     fields: dict[str, str]  # normalized: dates ISO, amounts as plain decimals
+    # Which invoice it is and whose (type, number, client): compared only by the
+    # read-back of an authorized invoice, never to decide an unknown result
+    identity: dict[str, str]
     cae: str | None
     cae_due_date: date | None
     raw: dict

@@ -186,6 +186,11 @@ The US$ figures of the ARS/US$ switch are not part of this snapshot: see section
 
 An invoice issued through ARCA (Phase 8) is created already locked, from what ARCA authorized. Its `arca_issuance` row keeps the exact request and answer, so the invoice and its PDF can be explained and rebuilt. Test invoices (`arca_environment = homologacion`) count in the totals like any other: real data lives only in production.
 
+`fx_date` is the day the rate belongs to. An uploaded invoice has the issue date there. An invoice issued through ARCA has the day ARCA's rate is from: the last day with a rate before the issue date (WSFEXv1 rule 2053), usually the business day before. The four test invoices issued on 2026-12-31, before this was stored, keep their issue date: locked rows are not rewritten.
+
+### Credit notes are documents, not edits
+A locked invoice is never changed or removed, also when the sale behind it is cancelled. The cancellation is its own document: a nota de crédito, stored as a row of `invoice` with `document_kind = 'credit_note'` and `cancels_invoice_id` pointing at the invoice (one credit note per invoice, in full: same type, same currency, same amount in the document's currency, dated on or after the invoice). It has its own PDF, its own lock and its own FX snapshot, and its amounts are positive: the kind says which way it counts. The invoice stays locked and visible, shown as "Anulada" once its credit note is locked. How the pair counts is in section 7.
+
 ---
 
 ## 7. Monotributo windows (derived, never stored)
@@ -199,6 +204,7 @@ The Annex of Ley 24.977 uses two windows. Tevildo computes both, in one place (`
 | Última recategorización | The most recently closed semester. | 2025-07-01 → 2026-06-30 |
 
 - **Locked invoices only** make up a window's total; unlocked invoices inside it are reported as **pending** (count and amount), never added.
+- **Credit notes** (`window_totals`, the one place): an invoice does not count in a window that also contains its **locked** credit note; a credit note never counts by itself (it is neither income nor pending); an unlocked credit note cancels nothing. Each window reports how many invoices were cancelled this way (`cancelled_count`). See decision 5 for why, and for what it means at a window's edge.
 - **Decimal** end to end: totals, percentages and headroom; the API sends money as decimal strings.
 - **Argentina's date** (`America/Argentina/Buenos_Aires`) decides "today", not the server's UTC clock.
 - **Annualization** (art. 12, ARCA FAQ 139425): with `user_settings.activity_start_date` set and fewer than 12 months of activity, a recategorization applies only after a full calendar semester (activity since that semester's January 1 / July 1), and the total is annualized as total ÷ months × 12, counting the start month whole. Annualized over K stays in K (FAQ 1256010).
@@ -210,7 +216,12 @@ The Annex of Ley 24.977 uses two windows. Tevildo computes both, in one place (`
 2. **Recategorization table: the one in force on the recategorization date** (February 5 / August 5), as the user expected and as the same analysts describe ("la tabla vigente desde febrero a julio de 2026 se deberá utilizar a los fines de la recategorización que se realizará el 5 de febrero"). For the semester in progress, today's table is used until the next one is published.
 3. *Open:* income is dated by `issue_date`. The regime counts income when it accrues (devengado, Decreto 1/2010 per secondary sources). They differ only when an invoice is issued in a different month from the work it bills; it matters at semester edges (an invoice on July 1 for June's work).
 4. **Annualization counts the start month as a whole month**, as in ARCA's own example (FAQ 139425: activity from May 2021 → May–December ÷ 8 × 12).
-5. *Deferred:* credit notes (not tracked yet): whether a cancelled sale drops out entirely (art. 3, "dejadas sin efecto") or nets on the credit note's date.
+5. **Credit notes: a cancelled sale stops counting only where its credit note is inside the same window** (decided 2026-12-31, *not confirmed by the accountant*). The law excludes from gross income the sales "que hubieran sido dejadas sin efecto" (art. 3) but no official text says in which period. Two readings: the sale drops out of every period, as if it never happened; or it stays in the periods that closed before the credit note and is netted from the credit note's date on. Tevildo takes the one that never shows less than ARCA could count: a window that holds both the invoice and its credit note leaves the invoice out, and a window that ends before the credit note still counts it. What follows from that:
+   - Today's rolling total and a semester that holds both documents: the sale is out, under either reading.
+   - A recategorization window that closed before the credit note was issued (invoice in June, credit note in July, the window to June 30): the invoice still counts there.
+   - The exclusion history judges every income on its own date, so a sale that passed K and was cancelled days later still shows as a breach on that date (the historical peak), although today's total no longer has it.
+   - A credit note whose invoice already left the window subtracts nothing from it.
+   Only full cancellations are recorded; a partial credit note is refused. Tested in `tests/test_windows.py`, `tests/test_monotributo_status.py` and `tests/test_credit_notes.py`. If the accountant reads it the other way, the change is in `window_totals` alone.
 
 *Also open:* for exclusion, Tevildo compares against K of the table in force on the day (today for the status, the issue date for the history). The same analysts write both "la tabla vigente al mes en curso" and that with two tables in the window "se considerará el tope en el mismo mes de cada una de ellas", and their own example uses a single table.
 

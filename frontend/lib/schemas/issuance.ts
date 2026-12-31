@@ -107,6 +107,18 @@ export const issuanceSchema = z.object({
       found: comparedFieldsSchema.nullable(),
     })
     .nullable(),
+  /** Authorized only: the last time ARCA showed the invoice back. Null: never asked. */
+  verification: z
+    .object({
+      outcome: z.enum(["verified", "mismatch", "failed"]),
+      checked_at: z.string(),
+      /** False with "mismatch": ARCA has no invoice under that number. */
+      found: z.boolean(),
+      differences: z.array(z.object({ field: z.string(), sent: z.string(), found: z.string() })),
+      /** A later attempt ARCA didn't answer: the outcome above still stands. */
+      retry_failed_at: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 export const issuanceListSchema = z.array(issuanceSchema);

@@ -19,6 +19,8 @@ const windowTotalsSchema = z.object({
   pending_total_ars: money,
   pending_count: z.number().int(),
   pending_without_amount: z.number().int(),
+  /** Invoices of the window that a locked credit note of the same window cancels: they don't count. */
+  cancelled_count: z.number().int(),
 });
 
 const recategorizationSchema = z.object({

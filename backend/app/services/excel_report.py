@@ -2,8 +2,9 @@
 Excel report generation service.
 
 Accountant-ready workbook: the Monotributo windows (services/report_summary.py),
-the locked invoices of those windows with the windows each one counts in, and
-a monthly breakdown. Amounts are written as Decimal, never float.
+the locked invoices and credit notes of those windows with the windows each
+one counts in, and a monthly breakdown. Amounts are written as Decimal, never
+float. Cancellations follow the one rule of services/windows.py.
 """
 from collections import defaultdict
 from decimal import Decimal
@@ -16,7 +17,7 @@ from openpyxl.utils import get_column_letter
 from app.models.invoice import Invoice
 from app.services.monotributo_status import MonotributoStatus
 from app.services.report_summary import NOT_APPLICABLE, status_summary
-from app.services.windows import is_audited
+from app.services.windows import WindowTotals, cancelled_in, is_audited, is_credit_note
 
 SUMMARY_SHEET = "Summary"
 INVOICES_SHEET = "Invoices"
@@ -27,13 +28,25 @@ WINDOW_COLUMNS = {  # invoices sheet: does the invoice count in each window?
     "current_recategorization": "Recat. en curso",
     "last_recategorization": "Última recat.",
 }
+COUNTS, DOES_NOT_COUNT, CANCELLED, CANCELS = "Sí", "No", "Anulada", "Anula"
+DOCUMENT_LABELS = {True: "Nota de crédito", False: "Factura"}  # by is_credit_note
+
+
+def counts_in(inv: Invoice, totals: WindowTotals) -> str:
+    """What a listed document does in a window: counts, is cancelled in it, cancels in it, or neither."""
+    cancelled = {doc.id for doc in totals.cancelled}
+    if is_credit_note(inv):
+        return CANCELS if inv.cancels_invoice_id in cancelled else DOES_NOT_COUNT
+    if inv.id in cancelled:
+        return CANCELLED
+    return COUNTS if totals.window.contains(inv.issue_date) else DOES_NOT_COUNT
 
 
 class ExcelReportGenerator:
     """Generates Excel reports for Monotributo tracking."""
 
     def __init__(self, invoices: list[Invoice], status: MonotributoStatus):
-        self.invoices = invoices  # locked invoices inside the windows, by issue date
+        self.invoices = invoices  # locked invoices and credit notes inside the windows, by issue date
         self.status = status
         self.wb = Workbook()
 
@@ -113,21 +126,22 @@ class ExcelReportGenerator:
             cell.alignment = Alignment(horizontal='center')
 
     def _create_invoices_sheet(self):
-        """Every listed invoice, with the windows it counts in."""
+        """Every listed invoice and credit note, with what it does in each window."""
         ws = self.wb.create_sheet(INVOICES_SHEET)
         headers = [
             "Issue Date", "Invoice #", "Type", "Client", "Client Tax ID", "Currency",
             "Original Amount", "FX Rate", "Amount (ARS)", *WINDOW_COLUMNS.values(),
+            "Documento", "Anula / anulada por",
         ]
         self._header(ws, headers)
-        windows = {w.key: w for w in self.status.windows.all()}
 
         for row_num, inv in enumerate(self.invoices, 2):
             values = [
                 inv.issue_date, inv.invoice_number or "", inv.invoice_type or "", inv.client_name or "",
                 inv.client_tax_id or "", inv.currency or "ARS",
                 inv.total_original, inv.fx_rate, inv.total_ars,
-                *("Sí" if windows[key].contains(inv.issue_date) else "No" for key in WINDOW_COLUMNS),
+                *(counts_in(inv, self.status.totals[key]) for key in WINDOW_COLUMNS),
+                DOCUMENT_LABELS[is_credit_note(inv)], self._counterpart(inv),
             ]
             for col, value in enumerate(values, 1):
                 cell = ws.cell(row=row_num, column=col, value=value)
@@ -136,16 +150,32 @@ class ExcelReportGenerator:
             ws.cell(row=row_num, column=8).number_format = '#,##0.0000##'  # up to the 6 decimals ARCA takes
             ws.cell(row=row_num, column=9).number_format = self.currency_format
 
-        widths = [12, 20, 8, 30, 15, 10, 18, 12, 18, 12, 16, 14]
+        widths = [12, 20, 8, 30, 15, 10, 18, 12, 18, 12, 16, 14, 16, 22]
         for col, width in enumerate(widths, 1):
             ws.column_dimensions[get_column_letter(col)].width = width
 
+    def _counterpart(self, inv: Invoice) -> str:
+        """Number of the invoice a credit note cancels, or of the credit note that cancels an invoice."""
+        other = inv.cancels if is_credit_note(inv) else inv.cancelled_by
+        if other is None or other.locked_at is None:
+            return ""
+        return other.invoice_number or ""
+
     def _create_monthly_sheet(self):
-        """Listed invoices by month, with a running total."""
+        """
+        Listed invoices by month, with a running total.
+
+        The whole listing is taken as one period for the credit-note rule: an
+        invoice whose credit note is listed too is left out of its month, and
+        credit notes themselves are never added or subtracted.
+        """
         ws = self.wb.create_sheet(MONTHLY_SHEET)
         counts: dict[str, int] = defaultdict(int)
         totals: dict[str, Decimal] = defaultdict(Decimal)
+        cancelled = cancelled_in(self.invoices)
         for inv in self.invoices:
+            if is_credit_note(inv) or inv.id in cancelled:
+                continue
             if not is_audited(inv):
                 continue  # listed in the Invoices sheet, but has no amount to add
             year_month = inv.issue_date[:7]  # locked invoices always have an issue date

@@ -61,6 +61,7 @@ def _window_rows(totals: WindowTotals) -> list[SummaryRow]:
         SummaryRow("Hasta", _date(totals.window.date_to), "text"),
         SummaryRow("Total facturas bloqueadas", totals.locked_total, "money"),
         SummaryRow("Facturas bloqueadas", len(totals.locked), "int"),
+        SummaryRow("Anuladas por nota de crédito (no suman)", len(totals.cancelled), "int"),
         SummaryRow("Pendientes (sin bloquear, no suman)", len(totals.pending), "int"),
         SummaryRow("Total pendientes", totals.pending_total, "money"),
         SummaryRow("Pendientes sin importe", totals.pending_without_amount, "int"),
