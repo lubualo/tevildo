@@ -410,13 +410,14 @@ Decided 2026-12-20, after checking the manuals (WSFEXv1 3.1.1, WSFEv1 4.8, QR sp
 - [x] Emisiones (every issuance, unresolved first), conflict screen (sent vs found, dismiss with a note), "Completar" for a missing PDF, banner in Facturas while one is unresolved
 - [x] Issued invoices: "Emitida" + "Prueba" badges, CAE, due date, punto de venta and a link to the issuance (`point_of_sale`, `arca_environment`, `issuance` in the invoice API)
 - [x] PDF redesigned (same fields and legends, IBM Plex Sans embedded, still deterministic)
-- [ ] Issue one E (punto de venta 4) and one C (punto de venta 3) from local and from a preview (local: done 2026-12-31, both read back from ARCA equal to what was sent; preview: pending)
+- [x] Issue one E (punto de venta 4) and one C (punto de venta 3) from local and from a preview (2026-12-31, all in homologación: local E 00004-00000001 and C 00003-00000001, preview E 00004-00000002 and C 00003-00000002; the four read back from ARCA equal to what was sent)
+- [x] Production refuses to issue: `POST /api/issuance/preview` and `POST /api/issuance` answer 503 "Falta un certificado de ARCA válido en este servidor." (checked 2026-12-31; Production has no ARCA variables until Phase 9)
 
 ### Step 8.5: credit notes (after Phase 8, before Phase 9)
 - [ ] Decide `DATA_MODEL.md` §7 question 5 (how a cancelled sale counts), then nota de crédito E and C
 
 ### Definition of done
-- [ ] E and C invoices issued in homologación, with PDF, QR and full request log
+- [x] E and C invoices issued in homologación, with PDF, QR and full request log (Token and Sign redacted in every local log row; the preview database was not inspected)
 
 ---
 
