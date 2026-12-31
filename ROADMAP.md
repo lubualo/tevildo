@@ -297,7 +297,7 @@ Rules, sources and the open questions are in `DATA_MODEL.md` §7. Decided 2026-1
 - [x] Unlocked invoices inside each window reported as "pending" (not added to the audited total)
 - [x] `Decimal` end to end; the usage API sends money as exact decimal strings
 - [x] ARCA table dates parsed ("Valores de aplicación desde"); a new version only when the limits change, closing the previous one where it starts
-- [ ] Credit notes subtract from the windows: deferred to Phase 8 (see Known Issues)
+- [x] Credit notes subtract from the windows (done in step 8.5: an invoice doesn't count in a window that also holds its locked credit note; `DATA_MODEL.md` §7, decision 5)
 
 ### Frontend
 - [x] Dashboard shows the three windows with their date ranges ("Exclusión: últimos 12 meses", "Recategorización en curso (ene–dic 2026)", "Última recategorización (jul 2025–jun 2026)"), plus pending invoices
@@ -414,7 +414,25 @@ Decided 2026-12-20, after checking the manuals (WSFEXv1 3.1.1, WSFEv1 4.8, QR sp
 - [x] Production refuses to issue: `POST /api/issuance/preview` and `POST /api/issuance` answer 503 "Falta un certificado de ARCA válido en este servidor." (checked 2026-12-31; Production has no ARCA variables until Phase 9)
 
 ### Step 8.5: credit notes (after Phase 8, before Phase 9)
-- [ ] Decide `DATA_MODEL.md` §7 question 5 (how a cancelled sale counts), then nota de crédito E and C
+Decided 2026-12-31: full cancellations only (a wrong invoice is cancelled whole and issued again); Tevildo issues credit notes only for invoices it issued, and credit notes made on ARCA's website are uploaded as PDFs; a cancelled invoice stays locked and visible. Two PRs: the first records and counts credit notes and sends nothing new to ARCA, the second issues them in homologación.
+
+**PR 1: credit notes recorded and counted**
+- [x] Decide `DATA_MODEL.md` §7 question 5 (how a cancelled sale counts): the pessimistic reading, not confirmed by the accountant
+- [x] `invoice.document_kind` and `invoice.cancels_invoice_id` (additive migration; one credit note per invoice, enforced by the database)
+- [x] One counting rule in `services/windows.py`, used by the status, the pre-issue check, the Excel, both ZIPs, `copy_data` and `verify_deployment`
+- [x] The parser recognizes a nota de crédito (codes 3, 8, 13, 21) and the invoice it names
+- [x] Review page: document kind and "Factura que anula" (prefilled from the PDF); a credit note locks only against a locked invoice of the same type, currency and amount
+- [x] "Anulada" on the invoice, links both ways, cancelled count on Resumen
+- [x] Read-back: an authorized invoice is read from ARCA once and compared with what was sent ("Verificada en ARCA" / "No se pudo verificar" / "No coincide con ARCA"); "Verificar en ARCA" repeats it
+- [x] `fx_date` of an issued invoice is the day ARCA's rate is from (new invoices only)
+- [x] Wording: the "Prueba" badge of an issuance that made no invoice; "ID impositivo del cliente" for a Factura E
+- [x] `make seed`: Ajustes, the category table and the two test templates for an empty local database (own values from the untracked `backend/data/seed.local.json`)
+- [ ] Upload invoice `00002-00000003` and its credit note `00002-00000001` in production (the user, after the deploy)
+
+**PR 2: issue credit notes through ARCA (homologación)**
+- [ ] Nota de crédito E (type 21) and C (type 13) from an invoice Tevildo issued: `arca_issuance.document_kind`, its own number sequence, one credit note per invoice
+- [ ] "Anular con nota de crédito": preview, confirmation, result; PDF with the cancelled invoice's number and ARCA's QR
+- [ ] Test run: cancel the four test invoices of 2026-12-31, one at a time
 
 ### Definition of done
 - [x] E and C invoices issued in homologación, with PDF, QR and full request log (Token and Sign redacted in every local log row; the preview database was not inspected)
@@ -454,7 +472,7 @@ Decided 2026-12-20, after checking the manuals (WSFEXv1 3.1.1, WSFEv1 4.8, QR sp
 - **4.5 MB response cap on Vercel Functions**: the accountant ZIP and the full backup are built in memory and returned in one response (today ~0.8 MB for 10 PDFs, so roughly 50 invoices of headroom). Fix when needed: stream them, or write the archive to Blob and hand out a short-lived download.
 - **Sync Blob calls block the event loop**: `BlobStorage` uses the SDK's sync API inside `async def` routes. Harmless for one user; move to the async API or a threadpool if requests ever overlap.
 - **Backup JSON stores money as floats** (`data/invoices.json`): fine at these magnitudes, but a lossless backup should write amounts as strings.
-- **Credit notes are not tracked**: an authorized invoice that is later cancelled needs a nota de crédito in ARCA; Tevildo has no record type for it, so the user leaves such invoices out (e.g. `00002-00000003`). Equivalent to netting only while the invoice and its credit note fall in the same Monotributo windows. Deferred to Phase 8 (decided 2026-12-13); how they count is open question 5 in `DATA_MODEL.md` §7.
+- ~~**Credit notes are not tracked**: an authorized invoice that is later cancelled needs a nota de crédito in ARCA; Tevildo has no record type for it, so the user leaves such invoices out (e.g. `00002-00000003`).~~ **FIXED in step 8.5**: a credit note is uploaded, linked to its invoice and locked; the pair shows as cancelled. Still open: the accountant has not confirmed in which period a cancelled sale stops counting (`DATA_MODEL.md` §7, decision 5), and partial credit notes are refused.
 
 ### External dependencies (accepted)
 - **The dollar quote comes from community APIs** (dolarapi.com, ArgentinaDatos): BCRA's own API reset connections when this was built. Acceptable because US$ is display only (never fiscal), every quote used is stored, and the last one keeps working when both are down. Revisit if BCRA's API becomes reachable from Vercel.

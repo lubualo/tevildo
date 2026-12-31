@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import Optional, List
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
+from app.models.invoice import DOCUMENT_KINDS, INVOICE
 from app.services.invoice_rules import missing_lock_fields
 
 class InvoiceIssuance(BaseModel):
@@ -16,8 +17,19 @@ class InvoiceIssuance(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class LinkedDocument(BaseModel):
+    """The other half of a cancellation: the invoice a credit note cancels, or the credit note of an invoice."""
+    id: str
+    invoice_type: Optional[str] = None
+    invoice_number: Optional[str] = None
+    issue_date: Optional[str] = None
+    locked_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class InvoiceResponse(BaseModel):
-    """Response model for a single invoice."""
+    """Response model for a single invoice (or credit note: see document_kind)."""
     id: str
     status: str
     uploaded_at: datetime
@@ -39,6 +51,13 @@ class InvoiceResponse(BaseModel):
     # without fiscal value) and the authorization. Both null for uploads.
     arca_environment: Optional[str] = None
     issuance: Optional[InvoiceIssuance] = None
+    # "invoice" or "credit_note". A credit note points at the invoice it
+    # cancels (cancels); that invoice points back (cancelled_by). The invoice
+    # counts as cancelled once its credit note is locked.
+    document_kind: str = INVOICE
+    cancels_invoice_id: Optional[str] = None
+    cancels: Optional[LinkedDocument] = None
+    cancelled_by: Optional[LinkedDocument] = None
 
     model_config = ConfigDict(from_attributes=True)  # Allows conversion from ORM models
 
@@ -92,6 +111,16 @@ class InvoiceUpdate(BaseModel):
     fx_date: Optional[str] = Field(None, pattern=ISO_DATE)
     fx_source: Optional[str] = Field(None, max_length=64)
     notes: Optional[str] = Field(None, max_length=5000)
+    document_kind: Optional[str] = None
+    # A credit note's invoice; null unlinks it. The rules are in services/invoice_rules.py
+    cancels_invoice_id: Optional[str] = Field(None, min_length=1, max_length=64)
+
+    @field_validator('document_kind')
+    @classmethod
+    def validate_document_kind(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in DOCUMENT_KINDS:
+            raise ValueError(f"Document kind must be one of {list(DOCUMENT_KINDS)}, got: {v}")
+        return v
 
     @field_validator('issue_date', 'fx_date')
     @classmethod

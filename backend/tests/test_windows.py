@@ -1,17 +1,20 @@
 """
 services/windows.py: window edges (boundary days, semester rollovers, leap
-years), Argentina's date, and Decimal totals with pending invoices kept apart.
-Pure unit tests: no database.
+years), Argentina's date, Decimal totals with pending invoices kept apart, and
+the credit-note rule. Pure unit tests: no database.
 """
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import count
 from types import SimpleNamespace
 
 import pytest
 
+from app.models.invoice import CREDIT_NOTE, INVOICE
 from app.services.windows import (
     add_months,
     argentina_today,
+    cancelled_in,
     exclusion_window,
     monotributo_windows,
     recategorization_deadline,
@@ -21,10 +24,23 @@ from app.services.windows import (
 LOCKED_AT = datetime(2026, 12, 1)
 
 
+_IDS = count(1)
+
+
 def _inv(issue_date: str | None, total: str | None, locked: bool = True):
     return SimpleNamespace(
-        issue_date=issue_date, total_ars=Decimal(total) if total is not None else None,
+        id=f"inv-{next(_IDS)}", issue_date=issue_date, total_ars=Decimal(total) if total is not None else None,
         locked_at=LOCKED_AT if locked else None, invoice_number=None,
+        document_kind=INVOICE, cancels_invoice_id=None,
+    )
+
+
+def _credit_note(cancels, issue_date: str, locked: bool = True):
+    """A credit note for the whole of `cancels`, dated `issue_date`."""
+    return SimpleNamespace(
+        id=f"nc-{next(_IDS)}", issue_date=issue_date, total_ars=cancels.total_ars,
+        locked_at=LOCKED_AT if locked else None, invoice_number=None,
+        document_kind=CREDIT_NOTE, cancels_invoice_id=cancels.id,
     )
 
 
@@ -176,3 +192,66 @@ def test_a_locked_invoice_without_amount_is_never_added():
 def test_empty_window_totals_are_decimal_zero():
     totals = window_totals(exclusion_window(date(2026, 12, 13)), [])
     assert totals.locked_total == Decimal(0) and totals.pending_total == Decimal(0)
+
+
+# --- Credit notes -----------------------------------------------------------
+# The rule: an invoice doesn't count in a window that also contains its locked
+# credit note; a credit note never counts by itself.
+
+DEC_13 = exclusion_window(date(2026, 12, 13))  # 2025-12-01 to 2026-12-13
+
+
+def test_an_invoice_and_its_credit_note_in_the_same_window_cancel_out():
+    sale, other = _inv("2026-11-02", "1000.00"), _inv("2026-11-10", "250.00")
+    totals = window_totals(DEC_13, [sale, other, _credit_note(sale, "2026-11-20")])
+    assert totals.locked == (other,) and totals.locked_total == Decimal("250.00")
+    assert totals.cancelled == (sale,)
+    assert totals.pending == () and totals.pending_total == Decimal(0)
+
+
+def test_a_credit_note_dated_after_the_window_leaves_the_invoice_counted():
+    # Recategorization to June 30: the invoice is in, its July credit note isn't yet
+    windows = monotributo_windows(date(2026, 8, 1))
+    sale = _inv("2026-06-20", "1000.00")
+    documents = [sale, _credit_note(sale, "2026-07-05")]
+    closed = window_totals(windows.last_recategorization, documents)
+    assert closed.locked_total == Decimal("1000.00") and closed.cancelled == ()
+    # The rolling window of August 1 holds both: there the sale is cancelled
+    rolling = window_totals(windows.exclusion, documents)
+    assert rolling.locked_total == Decimal(0) and rolling.cancelled == (sale,)
+
+
+def test_a_credit_note_whose_invoice_fell_out_of_the_window_subtracts_nothing():
+    old_sale = _inv("2025-11-20", "1000.00")  # before the window starts (2025-12-01)
+    kept = _inv("2026-01-10", "500.00")
+    totals = window_totals(DEC_13, [old_sale, kept, _credit_note(old_sale, "2025-12-05")])
+    assert totals.locked_total == Decimal("500.00")  # not 500 - 1000
+    assert totals.locked == (kept,) and totals.cancelled == ()
+
+
+def test_an_unlocked_credit_note_cancels_nothing_and_is_not_pending_income():
+    sale = _inv("2026-11-02", "1000.00")
+    totals = window_totals(DEC_13, [sale, _credit_note(sale, "2026-11-20", locked=False)])
+    assert totals.locked_total == Decimal("1000.00") and totals.cancelled == ()
+    assert totals.pending == () and totals.pending_total == Decimal(0)
+
+
+def test_a_cancelled_invoice_that_is_still_unlocked_is_not_pending():
+    sale = _inv("2026-11-02", "1000.00", locked=False)
+    totals = window_totals(DEC_13, [sale, _credit_note(sale, "2026-11-20")])
+    assert totals.pending == () and totals.pending_total == Decimal(0)
+    assert totals.cancelled == (sale,)
+
+
+def test_a_credit_note_alone_never_counts():
+    elsewhere = _inv("2024-01-01", "1000.00")  # not among the documents given
+    totals = window_totals(DEC_13, [_credit_note(elsewhere, "2026-11-20")])
+    assert totals.locked == () and totals.locked_total == Decimal(0)
+    assert totals.cancelled == () and totals.pending == ()
+
+
+def test_cancelled_in_reads_only_locked_credit_notes_of_the_period():
+    sale, other = _inv("2026-11-02", "1000.00"), _inv("2026-11-03", "10.00")
+    assert cancelled_in([sale, other, _credit_note(sale, "2026-11-20")]) == {sale.id}
+    assert cancelled_in([sale, _credit_note(sale, "2026-11-20", locked=False)]) == frozenset()
+    assert cancelled_in([sale, other]) == frozenset()

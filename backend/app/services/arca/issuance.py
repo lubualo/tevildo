@@ -19,6 +19,10 @@ anything else can be issued on that sequence.
    is below N -> not_issued; anything else -> conflict, for a person to look at.
 4. dismiss(): a conflict leaves only by asking again or by this, with a note.
 5. complete(): the PDF and the invoice from the stored data, if they're missing.
+6. verify(): reads an authorized invoice back from ARCA and notes whether it
+   is what was sent (type, number, date, client, currency, total, rate, CAE).
+   issue() does it once by itself; it is a read, so it may be repeated. It
+   never changes the invoice: a difference is shown for a person to look at.
 
 Every state change is a compare-and-set UPDATE, so two requests racing on the
 same row can't both win. Homologación only: production is refused at every layer.
@@ -46,7 +50,7 @@ from app.services.arca.authorization import AuthorizeAnswer, FoundInvoice, Verdi
 from app.services.arca.codes import NO_DOCUMENT, arca_codes
 from app.services.arca.credentials import ArcaCredentials
 from app.services.arca.environment import ACTIVE_ENVIRONMENT, refuse_production
-from app.services.arca.errors import ArcaRejected
+from app.services.arca.errors import ArcaError, ArcaRejected
 from app.services.arca.request_log import record_calls
 from app.services.arca.tickets import forget_ticket, get_ticket
 from app.services.arca.transport import ArcaTransport, Environment, Service
@@ -72,6 +76,8 @@ FX_SOURCE = "ARCA"
 CENTS = Decimal("0.01")
 PDF_TYPE = "application/pdf"
 MIN_NOTE_LENGTH = 10
+# What reading an authorized invoice back found
+VERIFIED, MISMATCH, UNREADABLE = "verified", "mismatch", "failed"
 _SERVICES = {"E": Service.WSFEX, "C": Service.WSFE}
 _TICKET_REFUSED = {"E": wsfex.TICKET_REFUSED, "C": wsfe.TICKET_REFUSED}
 _ISSUER_FIELDS = {
@@ -549,7 +555,10 @@ def issue(
         number=draft.number,
         request_id=request_id,
         template_id=template.id,
-        request_json=json.dumps({"arca": arca_request, "printed": printed}, ensure_ascii=False),
+        request_json=json.dumps({
+            "arca": arca_request, "printed": printed,
+            "rate_date": draft.rate_date.isoformat() if draft.rate_date else None,
+        }, ensure_ascii=False),
         state="pending",
         created_at=_naive(now),
     )
@@ -578,6 +587,7 @@ def issue(
 
     if issuance.state == "authorized":
         _complete_quietly(db, storage, issuance, clock)
+        _read_back_quietly(db, arca, issuance, clock)
     return issuance
 
 
@@ -609,6 +619,9 @@ def complete(db: Session, storage: Storage, issuance_id: str, clock: Clock = _ut
         return issuance
 
     document = _printed_document(issuance)
+    # The day ARCA's rate is from (the last one with a rate before the issue date).
+    # Pesos, and issuances from before the rate's day was kept: the issue date.
+    rate_date = json.loads(issuance.request_json).get("rate_date") or document.issue_date.isoformat()
     key = _storage_key(issuance)
     pdf = _store_pdf(storage, key, render_invoice(document))
     now = _naive(clock())
@@ -631,7 +644,7 @@ def complete(db: Session, storage: Storage, issuance_id: str, clock: Clock = _ut
         total_original=document.total,
         total_ars=document.total_ars,
         fx_rate=document.rate,
-        fx_date=document.issue_date.isoformat(),
+        fx_date=rate_date,
         fx_source=FX_SOURCE,
         arca_environment=issuance.environment,
         stored_file_id=stored_file.id,
@@ -662,6 +675,81 @@ def _complete_quietly(db: Session, storage: Storage, issuance: ArcaIssuance, clo
         db.rollback()
         logger.exception("Issuance %s is authorized but its PDF or invoice could not be made", issuance.id)
     db.refresh(issuance)
+
+
+# --- Reading an authorized invoice back -------------------------------------------
+
+def _comparison(issuance: ArcaIssuance, found: FoundInvoice | None, cae: str | None) -> dict:
+    """What ARCA has under that number against what was sent, difference by difference."""
+    if found is None:
+        return {"outcome": MISMATCH, "found": None, "differences": []}
+    module = wsfex if issuance.invoice_type == "E" else wsfe
+    sent = json.loads(issuance.request_json)["arca"]
+    expected = module.expected(sent) | module.expected_identity(sent) | {"cae": cae or ""}
+    actual = found.fields | found.identity | {"cae": found.cae or ""}
+    differences = [
+        {"field": name, "sent": value, "found": actual.get(name, "")}
+        for name, value in expected.items() if actual.get(name, "") != value
+    ]
+    return {"outcome": MISMATCH if differences else VERIFIED, "found": found.raw, "differences": differences}
+
+
+def _with_verification(result_json: str | None, record: dict, now: datetime) -> str:
+    """Every read-back is kept, the newest last."""
+    result = json.loads(result_json) if result_json else {}
+    result.setdefault("verifications", []).append({"checked_at": _naive(now).isoformat(), **record})
+    return json.dumps(result, ensure_ascii=False, default=str)
+
+
+def verification_of(issuance: ArcaIssuance) -> dict | None:
+    """The last read-back of an authorized invoice, or None if ARCA was never asked."""
+    if issuance.state != "authorized" or not issuance.arca_result_json:
+        return None
+    checks = json.loads(issuance.arca_result_json).get("verifications")
+    return checks[-1] if checks else None
+
+
+def _read_back(db: Session, arca: Callable[[], _Arca], issuance: ArcaIssuance, clock: Clock) -> None:
+    module = wsfex if issuance.invoice_type == "E" else wsfe
+    try:
+        found = arca().ask(module.find, issuance.point_of_sale, issuance.number)
+    except ArcaError as error:
+        db.rollback()
+        logger.warning("Issuance %s could not be read back from ARCA: %s", issuance.id, error)
+        record = {"outcome": UNREADABLE, "error": str(error)}
+    else:
+        record = _comparison(issuance, found, issuance.cae)
+    db.refresh(issuance, with_for_update=True)  # two read-backs at once must not lose one
+    issuance.arca_result_json = _with_verification(issuance.arca_result_json, record, clock())
+    db.commit()
+    db.refresh(issuance)
+
+
+def _read_back_quietly(db: Session, arca: _Arca, issuance: ArcaIssuance, clock: Clock) -> None:
+    """Right after a CAE: whatever goes wrong here, the invoice is issued and stays so."""
+    try:
+        _read_back(db, lambda: arca, issuance, clock)
+    except Exception:
+        db.rollback()
+        logger.exception("The read-back of issuance %s failed", issuance.id)
+        db.refresh(issuance)
+
+
+def verify(
+    db: Session, transport: ArcaTransport, credentials: ArcaCredentials, issuance_id: str, clock: Clock = _utc_now,
+) -> ArcaIssuance:
+    """Read an authorized invoice back from ARCA and note whether it is what was sent. Only reads."""
+    issuance = db.get(ArcaIssuance, issuance_id)
+    if issuance is None:
+        raise NotFound("No existe esa emisión.")
+    if issuance.state != "authorized":
+        raise NotResolvable("Solo se verifica una factura que ARCA autorizó.")
+    environment = Environment(issuance.environment)
+    refuse_production(environment)
+    _read_back(
+        db, lambda: _Arca(db, transport, credentials, environment, issuance.invoice_type), issuance, clock,
+    )
+    return issuance
 
 
 # --- Resolving an unknown result ------------------------------------------------
@@ -740,10 +828,12 @@ def resolve(
     result_json = _resolution_json(issuance, found, **facts)
 
     if found is not None and found.fields == module.expected(sent) and found.cae:
+        # Finding it is also its read-back: the CAE is ARCA's own, the rest is compared
         _transition(
             db, issuance.id, UNRESOLVED_STATES, state="authorized", cae=found.cae,
             cae_due_date=found.cae_due_date.isoformat() if found.cae_due_date else None,
-            arca_result_json=result_json, resolved_at=_naive(now), error_code=None, error_message=None,
+            arca_result_json=_with_verification(result_json, _comparison(issuance, found, found.cae), now),
+            resolved_at=_naive(now), error_code=None, error_message=None,
         )
         db.refresh(issuance)
         _complete_quietly(db, storage, issuance, clock)

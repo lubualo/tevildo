@@ -20,6 +20,16 @@ before it. This module takes the most pessimistic reading (decided by the user
 2026-12-14): the 12 full calendar months before the month of the income, plus
 that month up to the income. It contains every other reading (date to date,
 current month plus 11), so it never shows less income than ARCA could count.
+
+Credit notes (notas de crédito, full cancellations): art. 3 leaves out the
+sales "que hubieran sido dejadas sin efecto", but nothing official says in
+which period a cancelled sale stops counting: never (it drops out), or from
+the credit note's date on. Again the most pessimistic reading (user,
+2026-12-31, not confirmed by the accountant): an invoice doesn't count in a
+window that also contains its locked credit note, and a credit note never
+counts by itself. So a window that holds the invoice but not yet its credit
+note still counts the invoice, and a credit note whose invoice fell out of the
+window subtracts nothing. cancelled_in() is the only place that decides it.
 """
 import calendar
 from collections.abc import Iterable
@@ -31,7 +41,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, select
 
-from app.models.invoice import Invoice
+from app.models.invoice import CREDIT_NOTE, Invoice
 
 ARGENTINA_TZ = ZoneInfo("America/Argentina/Buenos_Aires")
 MONTHS_PER_YEAR = 12
@@ -60,10 +70,13 @@ def month_label(day: date) -> str:
 
 
 class InvoiceAmounts(Protocol):
-    """What a window needs from an invoice: ORM objects and Core rows both fit."""
+    """What a window needs from an invoice or a credit note: ORM objects and Core rows both fit."""
+    id: str
     issue_date: str | None
     locked_at: datetime | None
     total_ars: Decimal | None
+    document_kind: str
+    cancels_invoice_id: str | None
 
 
 @dataclass(frozen=True)
@@ -162,6 +175,7 @@ class WindowTotals:
     pending: tuple[InvoiceAmounts, ...]
     pending_total: Decimal  # of the pending invoices that have an ARS amount
     pending_without_amount: int  # unlocked, or locked before the lock rule required an amount
+    cancelled: tuple[InvoiceAmounts, ...]  # invoices left out: their locked credit note is in the window too
 
 
 def is_audited(inv: InvoiceAmounts) -> bool:
@@ -169,13 +183,35 @@ def is_audited(inv: InvoiceAmounts) -> bool:
     return inv.locked_at is not None and inv.total_ars is not None
 
 
+def is_credit_note(inv: InvoiceAmounts) -> bool:
+    return inv.document_kind == CREDIT_NOTE
+
+
+def cancelled_in(period: Iterable[InvoiceAmounts]) -> frozenset[str]:
+    """
+    Ids of the invoices that don't count in a period, given everything issued in it.
+
+    The credit-note rule (module docstring): an invoice is cancelled in a
+    period only when its locked credit note is in that period too. An unlocked
+    credit note cancels nothing yet.
+    """
+    return frozenset(
+        doc.cancels_invoice_id
+        for doc in period
+        if is_credit_note(doc) and doc.locked_at is not None and doc.cancels_invoice_id is not None
+    )
+
+
 def window_totals(window: Window, invoices: Iterable[InvoiceAmounts]) -> WindowTotals:
     inside = [inv for inv in invoices if window.contains(inv.issue_date)]
+    cancelled_ids = cancelled_in(inside)
+    sales = [inv for inv in inside if not is_credit_note(inv)]  # a credit note never counts by itself
+    counted = [inv for inv in sales if inv.id not in cancelled_ids]
     # The lock rule (services/invoice_rules.py) requires total_ars, so a locked
     # row without it can only predate the rule. It can't be audited: it is
     # reported with the invoices that have no amount, never added as zero.
-    locked = tuple(inv for inv in inside if is_audited(inv))
-    pending = tuple(inv for inv in inside if not is_audited(inv))
+    locked = tuple(inv for inv in counted if is_audited(inv))
+    pending = tuple(inv for inv in counted if not is_audited(inv))
     return WindowTotals(
         window=window,
         locked=locked,
@@ -183,4 +219,5 @@ def window_totals(window: Window, invoices: Iterable[InvoiceAmounts]) -> WindowT
         pending=pending,
         pending_total=sum((inv.total_ars for inv in pending if inv.total_ars is not None), Decimal(0)),
         pending_without_amount=sum(1 for inv in pending if inv.total_ars is None),
+        cancelled=tuple(inv for inv in sales if inv.id in cancelled_ids),
     )

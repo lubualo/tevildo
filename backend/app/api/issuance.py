@@ -1,6 +1,7 @@
 """
 Issuing invoices through ARCA (services/arca/issuance.py): preview, issue,
-list, resolve an unknown result, dismiss a conflict, complete a missing PDF.
+list, resolve an unknown result, dismiss a conflict, complete a missing PDF,
+read an authorized invoice back.
 
 Homologación only for now. Every route that talks to ARCA is a plain `def`
 (FastAPI runs it in a thread) and a POST: each call appends to arca_request_log.
@@ -9,7 +10,7 @@ import json
 import logging
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -142,6 +143,21 @@ class ConflictResponse(BaseModel):
     found: dict[str, str] | None
 
 
+class DifferenceResponse(BaseModel):
+    field: str
+    sent: str
+    found: str
+
+
+class VerificationResponse(BaseModel):
+    """The last time ARCA was asked for an authorized invoice, and whether it is what Tevildo sent."""
+    outcome: Literal["verified", "mismatch", "failed"]
+    checked_at: str
+    # False with "mismatch": ARCA has no invoice under that number
+    found: bool
+    differences: list[DifferenceResponse]
+
+
 class IssuanceResponse(BaseModel):
     id: str
     environment: str
@@ -176,6 +192,8 @@ class IssuanceResponse(BaseModel):
     # Unresolved only: from when "Consultar a ARCA" is accepted
     resolve_after: str | None
     conflict: ConflictResponse | None
+    # Authorized only. Null: ARCA was never asked to show the invoice back
+    verification: VerificationResponse | None
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -217,6 +235,16 @@ def _conflict(row: ArcaIssuance) -> ConflictResponse | None:
     )
 
 
+def _verification(row: ArcaIssuance) -> VerificationResponse | None:
+    check = service.verification_of(row)
+    if check is None:
+        return None
+    return VerificationResponse(
+        outcome=check["outcome"], checked_at=check["checked_at"] + "Z", found=check.get("found") is not None,
+        differences=check.get("differences", []),
+    )
+
+
 def _issuance(row: ArcaIssuance) -> IssuanceResponse:
     printed = json.loads(row.request_json)["printed"]
     result = json.loads(row.arca_result_json) if row.arca_result_json else {}
@@ -251,6 +279,7 @@ def _issuance(row: ArcaIssuance) -> IssuanceResponse:
         resolved_at=_iso(row.resolved_at),
         resolve_after=_iso(service.resolvable_at(row)) if unresolved else None,
         conflict=_conflict(row),
+        verification=_verification(row),
     )
 
 
@@ -365,6 +394,21 @@ def resolve_issuance(
     credentials = ready_credentials()
     try:
         return _issuance(service.resolve(db, transport, credentials, storage, issuance_id))
+    except (service.IssuanceError, ArcaError) as error:
+        raise _fail(error) from None
+
+
+@router.post("/{issuance_id}/verify", response_model=IssuanceResponse)
+def verify_issuance(
+    issuance_id: str,
+    db: Session = Depends(get_db),
+    transport: ArcaTransport = Depends(get_arca_transport),
+) -> IssuanceResponse:
+    """"Verificar en ARCA": read an authorized invoice back and compare it with what was sent. Only reads."""
+    require_enabled()
+    credentials = ready_credentials()
+    try:
+        return _issuance(service.verify(db, transport, credentials, issuance_id))
     except (service.IssuanceError, ArcaError) as error:
         raise _fail(error) from None
 

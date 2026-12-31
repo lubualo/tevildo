@@ -248,6 +248,10 @@ def find(
             request_id=found.Id, issue_date=arca_date(found.Fecha_cbte), total=found.Imp_total,
             currency=found.Moneda_Id, rate=found.Moneda_ctz, result=found.Resultado,
         ),
+        identity=comparable(
+            invoice_type=found.Cbte_tipo, point_of_sale=found.Punto_vta, number=found.Cbte_nro,
+            client_name=found.Cliente, client_tax_id=found.Id_impositivo, country=found.Dst_cmp,
+        ),
         cae=str(found.Cae).strip() if found.Cae else None,
         cae_due_date=arca_date(found.Fch_venc_Cae),
         raw=as_data(found),
@@ -259,4 +263,12 @@ def expected(request: dict) -> dict[str, str]:
     return comparable(
         request_id=request["Id"], issue_date=arca_date(request["Fecha_cbte"]), total=Decimal(request["Imp_total"]),
         currency=request["Moneda_Id"], rate=Decimal(request["Moneda_ctz"]), result=APPROVED,
+    )
+
+
+def expected_identity(request: dict) -> dict[str, str]:
+    """Which invoice FEXGetCMP must show, and whose, for the request that was sent."""
+    return comparable(
+        invoice_type=request["Cbte_Tipo"], point_of_sale=request["Punto_vta"], number=request["Cbte_nro"],
+        client_name=request["Cliente"], client_tax_id=request["Id_impositivo"], country=request["Dst_cmp"],
     )

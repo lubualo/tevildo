@@ -249,6 +249,34 @@ def test_copy_is_exact_and_verifiable(seeded, src_storage, dst_storage, tmp_path
     assert verify_only(open_source(SRC_URL), seeded["dst"], dst_storage, TODAY) == []
 
 
+def test_copy_keeps_a_credit_note_linked_to_its_invoice(seeded, src_storage, dst_storage):
+    with Session(seeded["src"]) as s:
+        sale = s.execute(select(Invoice).where(Invoice.invoice_number == "00002-00000011")).scalar_one()
+        note = _add_invoice(s, src_storage, "00002-00000001", issue_date=RECENT)
+        note.document_kind, note.cancels_invoice_id = "credit_note", sale.id
+        sale_id, note_id = sale.id, note.id
+        s.commit()
+
+    report = _preflight(seeded, src_storage, dst_storage)
+    assert report.ok, report.problems
+    assert report.locked_totals[EXCLUSION] == Decimal("0.00")  # the pair cancels out in the window
+
+    copy_all(open_source(SRC_URL), seeded["dst"], src_storage, dst_storage, TODAY)
+    with seeded["dst"].connect() as d:
+        copied = d.execute(select(Invoice.document_kind, Invoice.cancels_invoice_id).where(Invoice.id == note_id)).one()
+    assert tuple(copied) == ("credit_note", sale_id)
+    assert verify_only(open_source(SRC_URL), seeded["dst"], dst_storage, TODAY) == []
+
+
+def test_preflight_flags_a_credit_note_without_its_invoice(seeded, src_storage, dst_storage):
+    with Session(seeded["src"]) as s:
+        _add_invoice(s, src_storage, "00002-00000002").document_kind = "credit_note"
+        s.commit()
+    report = _preflight(seeded, src_storage, dst_storage)
+    assert not report.ok
+    assert any("00002-00000002" in p and "factura que anula" in p for p in report.problems)
+
+
 def test_second_copy_is_refused_and_changes_nothing(seeded, src_storage, dst_storage):
     copy_all(open_source(SRC_URL), seeded["dst"], src_storage, dst_storage, TODAY)
 

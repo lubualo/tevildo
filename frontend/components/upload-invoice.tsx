@@ -32,7 +32,8 @@ import { cn } from "@/lib/utils";
 
 const BYTES_PER_MB = 1024 * 1024;
 const TITLE = "Subir factura";
-const DESCRIPTION = "El PDF de la factura tal como lo emitió ARCA. Después revisás los datos leídos y la bloqueás.";
+const DESCRIPTION =
+  "El PDF de la factura o de la nota de crédito, tal como lo emitió ARCA. Después revisás los datos leídos y la bloqueás.";
 
 type UploadResult = { ok: true; id: string } | { ok: false; error: string };
 

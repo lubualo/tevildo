@@ -14,7 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type Invoice } from "@/lib/schemas/invoice";
+import { isCancelled, isCreditNote, type Invoice } from "@/lib/schemas/invoice";
 import { type LoadResult, loadJson } from "@/lib/api";
 import { issuanceListSchema, type Issuance } from "@/lib/schemas/issuance";
 import { formatArs, formatDate, formatInCurrency } from "@/lib/format";
@@ -22,6 +22,7 @@ import { ErrorAlert } from "@/components/error-alert";
 import { InvoiceStatus } from "@/components/invoice-status";
 import { Page, PageHeader } from "@/components/page";
 import { UploadInvoiceButton } from "@/components/upload-invoice";
+import { cn } from "@/lib/utils";
 
 interface InvoiceListResponse {
   invoices: Invoice[];
@@ -76,15 +77,30 @@ function invoiceStatus(invoice: Invoice) {
       status={invoice.status}
       locked={invoice.locked_at !== null}
       test={invoice.arca_environment === TEST_ENVIRONMENT}
+      cancelled={isCancelled(invoice)}
     />
+  );
+}
+
+/** Under the number of a credit note: what it is and which invoice it cancels. */
+function CreditNoteLine({ invoice }: { invoice: Invoice }) {
+  if (!isCreditNote(invoice)) return null;
+  return (
+    <span className="block text-xs font-normal text-muted-foreground">
+      Nota de crédito{invoice.cancels?.invoice_number ? `, anula ${invoice.cancels.invoice_number}` : " sin factura"}
+    </span>
   );
 }
 
 function TotalCell({ invoice }: { invoice: Invoice }) {
   const foreign = invoice.currency && invoice.currency !== "ARS" && invoice.total_original !== null;
+  // Neither a cancelled invoice nor a credit note adds to the totals
+  const counts = !isCancelled(invoice) && !isCreditNote(invoice);
   return (
     <>
-      <span className="tabular-nums">{invoice.total_ars !== null ? formatArs(invoice.total_ars) : "—"}</span>
+      <span className={cn("tabular-nums", !counts && "text-muted-foreground", isCancelled(invoice) && "line-through")}>
+        {invoice.total_ars !== null ? formatArs(invoice.total_ars) : "—"}
+      </span>
       {foreign && (
         <span className="block text-xs text-muted-foreground tabular-nums">
           {formatInCurrency(invoice.total_original as number, invoice.currency as string)}
@@ -119,6 +135,7 @@ function InvoiceList({ invoices }: { invoices: Invoice[] }) {
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium tabular-nums">{invoice.invoice_number || "Sin número"}</p>
+              <CreditNoteLine invoice={invoice} />
               <p className="truncate text-sm text-muted-foreground">{invoice.client_name || "Sin cliente"}</p>
               <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                 {invoice.issue_date ? formatDate(invoice.issue_date) : "Sin fecha"}
@@ -167,6 +184,7 @@ function InvoiceTable({ invoices }: { invoices: Invoice[] }) {
                 >
                   {invoice.invoice_number || "Sin número"}
                 </Link>
+                <CreditNoteLine invoice={invoice} />
               </TableCell>
               <TableCell className="max-w-64 truncate">{invoice.client_name || "—"}</TableCell>
               <TableCell className="tabular-nums">{invoice.issue_date ? formatDate(invoice.issue_date) : "—"}</TableCell>
@@ -213,7 +231,7 @@ export default function InvoicesPage() {
         title="Facturas"
         description={
           <>
-            <p>Las facturas que subiste o emitiste. Solo las bloqueadas suman.</p>
+            <p>Las facturas y notas de crédito que subiste o emitiste. Solo las bloqueadas suman.</p>
             <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
               <Link href="/invoices/templates" className={LINK}>
                 Plantillas

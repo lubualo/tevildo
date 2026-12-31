@@ -151,7 +151,7 @@ Cloud hosting and ARCA integration are planned; see [ROADMAP.md](ROADMAP.md).
 
 4. **Open the app**
    - http://localhost:3000 – sign in with the username and password from step 2
-   - On a fresh database, open **Monotributo** and click **Load categories from ARCA** once
+   - On a fresh database, open **Monotributo** and click **Load categories from ARCA** once, or run `make seed`: it loads the category table and fills Ajustes and two test templates with made-up data (your own, if `backend/data/seed.local.json` has them; see `backend/scripts/seed_local.py`)
 
    Coming from the SQLite version? Run `make copy-sqlite` once to move `backend/data/app.db` into Postgres (it verifies every row and PDF hash).
 
@@ -168,6 +168,7 @@ Key commands:
 - `make shell` - Open shell in backend container
 - `make migration msg="description"` - Create new migration
 - `make migrate` - Apply pending migrations
+- `make seed` - Fill an empty local database (Ajustes, categories, two test templates)
 - `make test` - Backend test suite (pytest on Postgres)
 - `make e2e` - End-to-end tests (Playwright, isolated database)
 

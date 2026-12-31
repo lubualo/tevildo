@@ -52,7 +52,7 @@ TIMEOUT_SECONDS = 60
 # Columns compared per invoice; Numeric ones with their scale.
 INVOICE_FIELDS = (
     "status", "issue_date", "invoice_type", "invoice_number", "client_name", "client_tax_id",
-    "currency", "fx_date", "fx_source", "notes",
+    "currency", "fx_date", "fx_source", "notes", "document_kind", "cancels_invoice_id",
 )
 INVOICE_MONEY = {"total_original": 2, "total_ars": 2, "fx_rate": 6}
 CENTS = Decimal("0.01")

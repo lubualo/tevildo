@@ -66,7 +66,7 @@ function IssuanceRow({ issuance }: { issuance: Issuance }) {
           <span className="tabular-nums">{formatInCurrency(issuance.total, issuance.currency)}</span>
           <span className="flex flex-wrap justify-end gap-1.5">
             <IssuanceStatus issuance={issuance} />
-            {isTest(issuance.environment) && <TestBadge />}
+            {isTest(issuance.environment) && <TestBadge issued={issuance.state === "authorized"} />}
           </span>
         </div>
       </Link>

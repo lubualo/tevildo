@@ -31,15 +31,21 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
+  CREDIT_NOTE,
+  INVOICE,
   LOCK_FIELD_LABELS,
+  documentName,
   formFromInvoice,
   hasUnsavedChanges,
   invoiceFormSchema,
+  isCancelled,
+  isCreditNote,
   type InvoiceFormData,
   type Invoice,
+  type LinkedDocument,
   type ParsedDataAttempt,
 } from "@/lib/schemas/invoice";
-import { NETWORK_ERROR, apiErrorMessage, apiFetch } from "@/lib/api";
+import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { ErrorAlert } from "@/components/error-alert";
 import { InvoiceStatus, TestBadge } from "@/components/invoice-status";
@@ -62,7 +68,32 @@ const EMPTY_FORM: InvoiceFormData = {
   fx_rate: "",
   fx_source: "",
   notes: "",
+  document_kind: INVOICE,
+  cancels_invoice_id: "",
 };
+
+// The select's value for "no invoice linked" (an item can't have an empty value)
+const UNLINKED = "none";
+const TEXT_LINK = "font-medium text-celeste underline-offset-4 hover:text-foreground hover:underline";
+
+function documentLabel(document: LinkedDocument): string {
+  return `${document.invoice_type ?? ""} ${document.invoice_number ?? "sin número"}`.trim();
+}
+
+/** The invoices a credit note may cancel: every invoice no other credit note cancels. */
+async function requestCancellable(creditNoteId: string): Promise<{ invoices: Invoice[]; error: string | null }> {
+  const result = await loadJson<{ invoices: Invoice[] }>(
+    "/api/invoices?limit=500",
+    "No se pudieron cargar tus facturas",
+  );
+  const invoices = (result.data?.invoices ?? []).filter(
+    (candidate) =>
+      !isCreditNote(candidate) &&
+      candidate.id !== creditNoteId &&
+      (candidate.cancelled_by === null || candidate.cancelled_by.id === creditNoteId),
+  );
+  return { invoices, error: result.error };
+}
 
 /** Request failure → message (thrown errors from fetch mean no answer at all). */
 function failureMessage(err: unknown, fallback: string): string {
@@ -93,6 +124,8 @@ function ParsedDataNotice({
 }) {
   const data = parsed.extracted_data;
   const rows: [string, string | number | null | undefined][] = [
+    ["Documento", data.document_kind === CREDIT_NOTE ? "Nota de crédito" : undefined],
+    ["Anula la factura", data.cancels_number],
     ["Número", data.invoice_number],
     ["Emisión", data.issue_date && formatDate(data.issue_date)],
     ["Cliente", data.client_name],
@@ -140,19 +173,22 @@ function ParsedDataNotice({
   );
 }
 
-function DeleteInvoiceButton({ invoiceId }: { invoiceId: string }) {
+function DeleteInvoiceButton({ invoice }: { invoice: Invoice }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const creditNote = isCreditNote(invoice);
 
   const handleDelete = async () => {
     setError(null);
     try {
-      const response = await apiFetch(`/api/invoices/${invoiceId}`, { method: "DELETE" });
+      const response = await apiFetch(`/api/invoices/${invoice.id}`, { method: "DELETE" });
       if (!response.ok) {
-        setError(await apiErrorMessage(response, "No se pudo eliminar la factura"));
+        setError(
+          await apiErrorMessage(response, `No se pudo eliminar la ${creditNote ? "nota de crédito" : "factura"}`),
+        );
         return;
       }
-      toast.success("Factura eliminada");
+      toast.success(`${documentName(invoice)} eliminada`);
       router.push("/invoices");
     } catch {
       setError(NETWORK_ERROR);
@@ -170,9 +206,9 @@ function DeleteInvoiceButton({ invoiceId }: { invoiceId: string }) {
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Eliminar esta factura?</AlertDialogTitle>
+            <AlertDialogTitle>¿Eliminar esta {creditNote ? "nota de crédito" : "factura"}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Se borran la factura y su PDF. No se puede deshacer.
+              Se borran la {creditNote ? "nota de crédito" : "factura"} y su PDF. No se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -203,7 +239,11 @@ function LockDialog({
   describedBy?: string;
   onLock: () => void;
 }) {
+  const creditNote = isCreditNote(invoice);
   const lockedValues: [string, string][] = [
+    ...(creditNote && invoice.cancels
+      ? ([["Anula", `Factura ${documentLabel(invoice.cancels)}`]] as [string, string][])
+      : []),
     ["Fecha de emisión", invoice.issue_date ? formatDate(invoice.issue_date) : "—"],
     ["Tipo y número", `${invoice.invoice_type ?? "—"} ${invoice.invoice_number ?? "—"}`],
     ["Cliente", invoice.client_name ?? "—"],
@@ -222,15 +262,19 @@ function LockDialog({
       <AlertDialogTrigger asChild>
         <Button type="button" variant="outline" disabled={disabled} aria-describedby={describedBy}>
           <Lock aria-hidden="true" />
-          Bloquear factura
+          {creditNote ? "Bloquear nota de crédito" : "Bloquear factura"}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>¿Bloquear esta factura para siempre?</AlertDialogTitle>
+          <AlertDialogTitle>
+            ¿Bloquear esta {creditNote ? "nota de crédito" : "factura"} para siempre?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Se bloquean estos valores guardados. Es definitivo: después no se puede editar ni eliminar, y pasa a sumar
-            en tus totales del Monotributo.
+            Se bloquean estos valores guardados. Es definitivo: después no se puede editar ni eliminar,{" "}
+            {creditNote
+              ? `y la factura ${invoice.cancels?.invoice_number ?? ""} queda anulada: deja de sumar en tus totales del Monotributo.`
+              : "y pasa a sumar en tus totales del Monotributo."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm" data-testid="lock-summary">
@@ -247,6 +291,42 @@ function LockDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** The other half of a cancellation: the invoice a credit note cancels, or the credit note of an invoice. */
+function CancellationNote({ invoice }: { invoice: Invoice }) {
+  const { cancels, cancelled_by: creditNote } = invoice;
+  const other = isCreditNote(invoice) ? cancels : creditNote;
+  if (!other) return null;
+  const link = (
+    <Link href={`/invoices/${other.id}`} className={TEXT_LINK}>
+      {isCreditNote(invoice) ? "factura" : "nota de crédito"} {documentLabel(other)}
+    </Link>
+  );
+  const date = other.issue_date ? ` del ${formatDate(other.issue_date)}` : "";
+  return (
+    <p className="mb-6 max-w-[70ch] rounded-md border bg-surface px-4 py-3 text-sm" data-testid="cancellation-note">
+      {isCreditNote(invoice) ? (
+        <>
+          Anula la {link}
+          {date}.{" "}
+          {invoice.locked_at
+            ? "Esa factura no suma en ningún período que incluya también esta nota de crédito."
+            : "La anula recién cuando bloquees esta nota de crédito."}
+        </>
+      ) : isCancelled(invoice) ? (
+        <>
+          Anulada por la {link}
+          {date}: no suma en ningún período que incluya también la nota de crédito.
+        </>
+      ) : (
+        <>
+          Tiene la {link}
+          {date} sin bloquear: sigue sumando hasta que la bloquees.
+        </>
+      )}
+    </p>
   );
 }
 
@@ -328,6 +408,9 @@ export default function InvoiceDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<ParsedDataAttempt | null>(null);
   const [showParsedData, setShowParsedData] = useState(true);
+  // Invoices a credit note may cancel; null until a credit note needs them
+  const [cancellable, setCancellable] = useState<Invoice[] | null>(null);
+  const [cancellableError, setCancellableError] = useState<string | null>(null);
 
   const form = useForm<InvoiceFormData>({
     resolver: zodResolver(invoiceFormSchema),
@@ -395,6 +478,11 @@ export default function InvoiceDetailPage() {
         const data: Invoice = await response.json();
         setInvoice(data);
         form.reset(formFromInvoice(data));
+        if (isCreditNote(data) && data.locked_at === null) {
+          const loaded = await requestCancellable(data.id);
+          setCancellable(loaded.invoices);
+          setCancellableError(loaded.error);
+        }
       } catch (err) {
         setError(failureMessage(err, "No se pudo cargar la factura"));
       } finally {
@@ -422,13 +510,27 @@ export default function InvoiceDetailPage() {
     fetchParseAttempts();
   }, [invoiceId]);
 
+  const loadCancellable = async (): Promise<Invoice[]> => {
+    const loaded = await requestCancellable(invoiceId);
+    setCancellable(loaded.invoices);
+    setCancellableError(loaded.error);
+    return loaded.invoices;
+  };
+
+  const handleKindChange = (kind: string) => {
+    form.setValue("document_kind", kind);
+    if (kind === CREDIT_NOTE && cancellable === null) loadCancellable();
+  };
+
   const onSubmit = async (data: InvoiceFormData) => {
     try {
       setSaving(true);
       setError(null);
 
-      // Only non-empty fields are sent
-      const updatePayload: Record<string, string | number> = {};
+      // Only non-empty fields are sent (the link of a credit note also when empty: null unlinks it)
+      const updatePayload: Record<string, string | number | null> = {};
+      updatePayload.document_kind = data.document_kind || INVOICE;
+      if (data.document_kind === CREDIT_NOTE) updatePayload.cancels_invoice_id = data.cancels_invoice_id || null;
       if (data.issue_date) updatePayload.issue_date = data.issue_date;
       if (data.invoice_type) updatePayload.invoice_type = data.invoice_type;
       if (data.invoice_number) updatePayload.invoice_number = data.invoice_number;
@@ -454,7 +556,7 @@ export default function InvoiceDetailPage() {
       const updatedInvoice: Invoice = await response.json();
       setInvoice(updatedInvoice);
       form.reset(formFromInvoice(updatedInvoice)); // the form now mirrors what is saved
-      toast.success("Factura guardada");
+      toast.success(`${documentName(updatedInvoice)} guardada`);
     } catch (err) {
       setError(failureMessage(err, "No se pudo guardar la factura"));
     } finally {
@@ -473,7 +575,13 @@ export default function InvoiceDetailPage() {
       }
       const lockedInvoice: Invoice = await response.json();
       setInvoice(lockedInvoice);
-      toast.success("Factura bloqueada", { description: "Ya suma en tus totales del Monotributo." });
+      if (isCreditNote(lockedInvoice)) {
+        toast.success("Nota de crédito bloqueada", {
+          description: `La factura ${lockedInvoice.cancels?.invoice_number ?? ""} quedó anulada.`,
+        });
+      } else {
+        toast.success("Factura bloqueada", { description: "Ya suma en tus totales del Monotributo." });
+      }
     } catch (err) {
       setError(failureMessage(err, "No se pudo bloquear la factura"));
     } finally {
@@ -481,11 +589,27 @@ export default function InvoiceDetailPage() {
     }
   };
 
-  const handleCopyParsedData = () => {
+  const handleCopyParsedData = async () => {
     if (!parsedData?.extracted_data) return;
     const data = parsedData.extracted_data;
 
+    // A credit note names the invoice it cancels: link it when that invoice is here
+    const kind = data.document_kind === CREDIT_NOTE ? CREDIT_NOTE : INVOICE;
+    let cancelsId = form.getValues("cancels_invoice_id") || "";
+    if (kind === CREDIT_NOTE && data.cancels_number) {
+      const matches = (cancellable ?? (await loadCancellable())).filter(
+        (candidate) =>
+          candidate.invoice_number === data.cancels_number &&
+          (!data.invoice_type || candidate.invoice_type === data.invoice_type),
+      );
+      if (matches.length === 1) cancelsId = matches[0].id;
+    } else if (kind === CREDIT_NOTE && cancellable === null) {
+      loadCancellable();
+    }
+
     form.reset({
+      document_kind: kind,
+      cancels_invoice_id: kind === CREDIT_NOTE ? cancelsId : "",
       issue_date: data.issue_date || "",
       invoice_type: data.invoice_type || "",
       invoice_number: data.invoice_number || "",
@@ -547,7 +671,15 @@ export default function InvoiceDetailPage() {
     ? "Guardá los cambios primero: el bloqueo usa los valores guardados."
     : missingForLock.length > 0
       ? `Para bloquear, completá y guardá: ${missingForLock.join(", ")}.`
-      : null;
+      : isCreditNote(invoice) && invoice.cancels && invoice.cancels.locked_at === null
+        ? `Bloqueá primero la factura ${invoice.cancels.invoice_number ?? ""}: una nota de crédito solo anula una factura bloqueada.`
+        : null;
+  const name = documentName(invoice);
+  const editingCreditNote = values.document_kind === CREDIT_NOTE;
+  // What the select offers: the loaded invoices, or just the linked one (locked, or still loading)
+  const cancelOptions: LinkedDocument[] = cancellable ?? (invoice.cancels ? [invoice.cancels] : []);
+  const pdfCancelsNumber = parsedData?.extracted_data?.cancels_number;
+  const foreignTaxId = values.invoice_type === "E";
   const foreignCurrency = Boolean(
     (values.currency && values.currency !== "ARS") || values.total_original || values.fx_rate,
   );
@@ -565,13 +697,14 @@ export default function InvoiceDetailPage() {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums">
-            {invoice.invoice_number ? `Factura ${invoice.invoice_number}` : "Factura sin número"}
+            {invoice.invoice_number ? `${name} ${invoice.invoice_number}` : `${name} sin número`}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             <InvoiceStatus
               status={invoice.status}
               locked={isLocked}
               test={invoice.arca_environment === TEST_ENVIRONMENT}
+              cancelled={isCancelled(invoice)}
             />
             <span>
               {invoice.issuance ? "Emitida" : "Subida"} el {formatDateTime(invoice.uploaded_at)}
@@ -580,7 +713,7 @@ export default function InvoiceDetailPage() {
         </div>
         {!isLocked && (
           <div className="flex flex-wrap items-center gap-2">
-            <DeleteInvoiceButton invoiceId={invoiceId} />
+            <DeleteInvoiceButton invoice={invoice} />
           </div>
         )}
       </div>
@@ -590,6 +723,8 @@ export default function InvoiceDetailPage() {
           <ErrorAlert message={error} />
         </div>
       )}
+
+      <CancellationNote invoice={invoice} />
 
       {parsedData?.extracted_data && showParsedData && !isLocked && (
         <ParsedDataNotice
@@ -605,7 +740,7 @@ export default function InvoiceDetailPage() {
           <ArcaPanel invoice={invoice} />
           <Panel aria-labelledby="form-title">
             <h2 id="form-title" className="text-base font-semibold">
-              Datos de la factura
+              Datos de la {name.toLowerCase()}
             </h2>
             <p className="mb-5 text-sm text-muted-foreground">
               {isLocked
@@ -614,6 +749,59 @@ export default function InvoiceDetailPage() {
             </p>
 
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="document_kind">Documento</Label>
+                  <Select value={values.document_kind} onValueChange={handleKindChange} disabled={isLocked}>
+                    <SelectTrigger id="document_kind" className="mt-1.5 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={INVOICE}>Factura</SelectItem>
+                      <SelectItem value={CREDIT_NOTE}>Nota de crédito</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {editingCreditNote && (
+                  <div>
+                    <Label htmlFor="cancels_invoice_id">Factura que anula</Label>
+                    <Select
+                      value={values.cancels_invoice_id || UNLINKED}
+                      onValueChange={(value) => form.setValue("cancels_invoice_id", value === UNLINKED ? "" : value)}
+                      disabled={isLocked}
+                    >
+                      <SelectTrigger id="cancels_invoice_id" className="mt-1.5 w-full" aria-describedby="cancels-help">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={UNLINKED}>Sin elegir</SelectItem>
+                        {cancelOptions.map((option) => (
+                          <SelectItem key={option.id} value={option.id}>
+                            {documentLabel(option)}
+                            {option.issue_date ? `, del ${formatDate(option.issue_date)}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {!isLocked && (
+                      <p id="cancels-help" className="mt-1 text-xs text-muted-foreground">
+                        {cancellableError
+                          ? cancellableError
+                          : cancellable === null
+                            ? "Cargando tus facturas…"
+                            : values.cancels_invoice_id
+                              ? "Tiene que anularla entera: mismo tipo, moneda e importe."
+                              : pdfCancelsNumber
+                                ? `El PDF dice que anula la ${pdfCancelsNumber}. Si no está en la lista, subí primero esa factura.`
+                                : cancellable.length === 0
+                                  ? "No hay facturas para anular: subí primero la factura original."
+                                  : "Sin la factura que anula no se puede bloquear."}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <Label htmlFor="issue_date">Fecha de emisión</Label>
@@ -655,8 +843,8 @@ export default function InvoiceDetailPage() {
                   <FieldError form={form} name="client_name" />
                 </div>
                 <div>
-                  <Label htmlFor="client_tax_id">CUIT del cliente</Label>
-                  <Input id="client_tax_id" placeholder="20-12345678-9" className="mt-1.5" {...form.register("client_tax_id")} disabled={isLocked} />
+                  <Label htmlFor="client_tax_id">{foreignTaxId ? "ID impositivo del cliente" : "CUIT del cliente"}</Label>
+                  <Input id="client_tax_id" placeholder={foreignTaxId ? "12-3456789" : "20-12345678-9"} className="mt-1.5" {...form.register("client_tax_id")} disabled={isLocked} />
                   <FieldError form={form} name="client_tax_id" />
                 </div>
               </div>
@@ -701,7 +889,8 @@ export default function InvoiceDetailPage() {
                     <FieldError form={form} name="fx_rate" />
                     {invoice.fx_date && (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Del {formatDate(invoice.fx_date)} (la fecha de emisión)
+                        Cotización del {formatDate(invoice.fx_date)}
+                        {invoice.fx_date === invoice.issue_date && " (la fecha de emisión)"}
                       </p>
                     )}
                   </div>

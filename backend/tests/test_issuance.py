@@ -10,6 +10,7 @@ import uuid
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import count
 from types import SimpleNamespace
 
 import pdfplumber
@@ -91,6 +92,9 @@ def arca() -> FakeArca:
         "FEXGetPARAM_Ctz": lambda: fex_rate_answer(RATE if "2026-12-17" in fake.sent[-1].body else None),
         "FEXAuthorize": fex_authorize_answer(1, 1),
         "FECAESolicitar": fe_authorize_answer(1),
+        # Read back, ARCA shows what the tests issue by default
+        "FEXGetCMP": fex_cmp_answer(1, 1, "4500", "1191.384"),
+        "FECompConsultar": fe_consult_answer(1, "160000"),
     }
     return fake
 
@@ -305,7 +309,8 @@ def test_factura_e_is_issued_once_and_saved_as_a_locked_test_invoice(db_session,
     assert invoice.arca_environment == "homologacion"
     assert (invoice.invoice_type, invoice.point_of_sale, invoice.invoice_number) == ("E", "00004", "00004-00000001")
     assert (invoice.currency, invoice.total_original, invoice.fx_rate) == ("USD", USD, Decimal(RATE))
-    assert invoice.total_ars == Decimal("5361228.00") and invoice.fx_source == "ARCA" and invoice.fx_date == "2026-12-18"
+    assert invoice.total_ars == Decimal("5361228.00") and invoice.fx_source == "ARCA"
+    assert (invoice.issue_date, invoice.fx_date) == ("2026-12-18", "2026-12-17")  # the rate is the day before's
     assert invoice.client_name == "Acme Inc." and invoice.client_tax_id == "12-3456789"
 
     body = sent_json(arca, "FEXAuthorize")
@@ -413,6 +418,105 @@ def test_a_refused_ticket_is_a_rejection(db_session, arca, storage, issuer, fact
     arca.operations["FECAESolicitar"] = fe_refused_answer(600, "No se corresponden token y firma")
     refused = issue(db_session, arca, storage, factura_c, clock)
     assert refused.state == "rejected" and refused.error_code == "600"
+
+
+# --- Reading an authorized invoice back ------------------------------------------------------
+
+def _checks(issuance: ArcaIssuance) -> list[dict]:
+    return json.loads(issuance.arca_result_json).get("verifications", [])
+
+
+def verify(db, arca, issuance, clock):
+    return service.verify(db, arca.transport(), CREDENTIALS, issuance.id, clock=clock)
+
+
+def test_an_authorized_factura_e_is_read_back_once(db_session, arca, storage, issuer, factura_e, clock):
+    issued = issue(db_session, arca, storage, factura_e, clock)
+    assert len(arca.called("FEXGetCMP")) == 1 and len(arca.called("FEXAuthorize")) == 1
+    check = service.verification_of(issued)
+    assert (check["outcome"], check["differences"]) == ("verified", [])
+    assert check["checked_at"] == "2026-12-18T15:00:00" and check["found"]["Cliente"] == "Acme Inc."
+
+
+def test_an_authorized_factura_c_is_read_back_once(db_session, arca, storage, issuer, factura_c, clock):
+    issued = issue(db_session, arca, storage, factura_c, clock)
+    assert len(arca.called("FECompConsultar")) == 1
+    assert service.verification_of(issued)["outcome"] == "verified"
+    invoice = db_session.get(Invoice, issued.invoice_id)
+    assert invoice.fx_date == invoice.issue_date == "2026-12-18"  # pesos: no rate of another day
+
+
+@pytest.mark.parametrize("found, difference", [
+    (fex_cmp_answer(1, 1, "4600", "1191.384"), {"field": "total", "sent": "4500", "found": "4600"}),
+    (fex_cmp_answer(1, 1, "4500", "1200"), {"field": "rate", "sent": "1191.384", "found": "1200"}),
+    (fex_cmp_answer(1, 1, "4500", "1191.384", date="20261217"),
+     {"field": "issue_date", "sent": "2026-12-18", "found": "2026-12-17"}),
+    (fex_cmp_answer(1, 1, "4500", "1191.384", client="Otra SA"),
+     {"field": "client_name", "sent": "Acme Inc.", "found": "Otra SA"}),
+    (fex_cmp_answer(1, 1, "4500", "1191.384", tax_id="98-7654321"),
+     {"field": "client_tax_id", "sent": "12-3456789", "found": "98-7654321"}),
+    (fex_cmp_answer(1, 1, "4500", "1191.384", cae="70000000000000"),
+     {"field": "cae", "sent": CAE, "found": "70000000000000"}),
+])
+def test_a_difference_with_arca_is_shown_and_changes_nothing(
+    db_session, arca, storage, issuer, factura_e, clock, found, difference
+):
+    arca.operations["FEXGetCMP"] = found
+    issued = issue(db_session, arca, storage, factura_e, clock)
+    check = service.verification_of(issued)
+    assert (check["outcome"], check["differences"]) == ("mismatch", [difference])
+    # The invoice is the one ARCA authorized: reading it back never edits or removes it
+    assert issued.state == "authorized" and issued.cae == CAE
+    assert db_session.get(Invoice, issued.invoice_id).total_original == USD
+
+
+def test_a_factura_c_for_another_client_is_a_difference(db_session, arca, storage, issuer, factura_c, clock):
+    arca.operations["FECompConsultar"] = fe_consult_answer(1, "160000", doc_number=20222222223)
+    check = service.verification_of(issue(db_session, arca, storage, factura_c, clock))
+    assert check["outcome"] == "mismatch"
+    assert check["differences"] == [{"field": "doc_number", "sent": CLIENT_CUIT, "found": "20222222223"}]
+
+
+def test_an_invoice_arca_does_not_show_is_a_difference(db_session, arca, storage, issuer, factura_e, clock):
+    arca.operations["FEXGetCMP"] = fex_cmp_not_found()
+    check = service.verification_of(issue(db_session, arca, storage, factura_e, clock))
+    assert (check["outcome"], check["found"], check["differences"]) == ("mismatch", None, [])
+
+
+def test_a_failed_read_back_keeps_the_invoice_and_can_be_repeated(db_session, arca, storage, issuer, factura_e, clock):
+    arca.operations["FEXGetCMP"] = requests.ReadTimeout()
+    issued = issue(db_session, arca, storage, factura_e, clock)
+    assert issued.state == "authorized" and issued.invoice_id is not None
+    assert service.verification_of(issued)["outcome"] == "failed"
+
+    arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4500", "1191.384")
+    clock.advance(minutes=5)
+    again = verify(db_session, arca, issued, clock)
+    assert service.verification_of(again)["outcome"] == "verified"
+    assert [check["outcome"] for check in _checks(again)] == ["failed", "verified"]  # every read is kept
+    assert len(arca.called("FEXAuthorize")) == 1  # verifying only reads
+
+
+def test_only_an_authorized_invoice_is_read_back(db_session, arca, storage, issuer, factura_c, clock):
+    arca.operations["FECAESolicitar"] = fe_authorize_answer(1, result="R", observations=((10015, "DocNro inválido"),))
+    rejected = issue(db_session, arca, storage, factura_c, clock)
+    assert rejected.state == "rejected" and service.verification_of(rejected) is None
+    with pytest.raises(service.NotResolvable, match="autorizó"):
+        verify(db_session, arca, rejected, clock)
+    with pytest.raises(service.NotFound):
+        service.verify(db_session, arca.transport(), CREDENTIALS, "nope", clock=clock)
+    assert arca.called("FECompConsultar") == []
+
+
+def test_resolving_an_unknown_result_is_also_its_read_back(db_session, arca, storage, issuer, factura_e, clock):
+    arca.operations["FEXAuthorize"] = requests.ReadTimeout()
+    unknown = issue(db_session, arca, storage, factura_e, clock)
+    assert unknown.state == "unknown" and arca.called("FEXGetCMP") == []  # nothing is read back yet
+    clock.advance(minutes=3)
+    arca.operations |= {"FEXGetLast_CMP": wsfex_answer(1), "FEXGetLast_ID": fex_last_id_answer(1)}
+    resolved = service.resolve(db_session, arca.transport(), CREDENTIALS, storage, unknown.id, clock=clock)
+    assert resolved.state == "authorized" and len(arca.called("FEXGetCMP")) == 1
+    assert service.verification_of(resolved)["outcome"] == "verified"
 
 
 # --- Resolving ---------------------------------------------------------------------------
@@ -597,6 +701,19 @@ def test_a_production_issuance_is_never_resolved(db_session, arca, storage, cloc
     assert arca.sent == []
 
 
+def test_a_production_issuance_is_never_read_back(db_session, arca, storage, issuer, factura_c, clock):
+    issued = issue(db_session, arca, storage, factura_c, clock)
+    db_session.execute(
+        ArcaIssuance.__table__.update().where(ArcaIssuance.id == issued.id).values(environment="produccion")
+    )
+    db_session.commit()
+    db_session.refresh(issued)
+    asked = len(arca.sent)
+    with pytest.raises(ProductionRefused):
+        verify(db_session, arca, issued, clock)
+    assert len(arca.sent) == asked and len(_checks(issued)) == 1
+
+
 # --- The PDF and the QR ---------------------------------------------------------------------
 
 def _document(**changes) -> InvoiceDocument:
@@ -687,10 +804,14 @@ def _table(limit_k: str = "100000000") -> CategoryTable:
 PROFILE = Profile("Ana", "C", "services", date(2025, 1, 1))
 
 
+_RECORD_IDS = count(1)
+
+
 def _invoice(issue_date: str, total: str, locked: bool = True):
     return SimpleNamespace(
-        issue_date=issue_date, total_ars=Decimal(total), invoice_number=None,
+        id=f"inv-{next(_RECORD_IDS)}", issue_date=issue_date, total_ars=Decimal(total), invoice_number=None,
         locked_at=NOW.replace(tzinfo=None) if locked else None,
+        document_kind="invoice", cancels_invoice_id=None,
     )
 
 
@@ -706,6 +827,20 @@ def test_projection_says_what_is_left():
     assert check.left_to_k == Decimal("85000000.00")
     # 15 M projects B (limit 100 M × 2 / 11): what is left before it projects C, rounded down
     assert check.category_after == "B" and check.category_left == Decimal("3181818.18")
+
+
+def test_projection_ignores_a_credit_note_until_it_is_locked():
+    sale = _invoice("2026-06-01", "60000000")
+    note = SimpleNamespace(
+        id="nc-1", issue_date="2026-06-02", total_ars=sale.total_ars, invoice_number=None, locked_at=None,
+        document_kind="credit_note", cancels_invoice_id=sale.id,
+    )
+    # Unlocked: counting it as locked (like pending invoices) would hide 60 M of income
+    waiting = check_issue(TODAY, PROFILE, [sale, note], [_table()], TODAY, Decimal("5000000"), NOW)
+    assert (waiting.total_before, waiting.total_after) == (Decimal("60000000"), Decimal("65000000"))
+    note.locked_at = NOW.replace(tzinfo=None)
+    locked = check_issue(TODAY, PROFILE, [sale, note], [_table()], TODAY, Decimal("5000000"), NOW)
+    assert (locked.total_before, locked.total_after) == (Decimal(0), Decimal("5000000"))
 
 
 def test_projection_counts_pending_invoices_pessimistically():
@@ -789,6 +924,29 @@ def test_api_preview_issue_list_and_pdf(issuance_api, arca, issuer, factura_e):
     assert invoice["issuance"] == {"id": issued["id"], "cae": CAE, "cae_due_date": "2026-12-28"}
     (listed,) = issuance_api.get("/api/invoices").json()["invoices"]
     assert listed["arca_environment"] == "homologacion" and listed["issuance"]["id"] == issued["id"]
+
+
+def test_api_shows_the_read_back_and_repeats_it(issuance_api, arca, issuer, factura_e):
+    body = {"template_id": factura_e.id, "issue_date": "2026-12-18", "amount": "4500.00"}
+    arca.operations["FEXGetCMP"] = requests.ReadTimeout()
+    issued = issuance_api.post("/api/issuance", json=body | {"expected_number": 1, "expected_rate": RATE}).json()
+    assert issued["state"] == "authorized" and issued["invoice_id"]  # issued, whatever the read-back says
+    assert (issued["verification"]["outcome"], issued["verification"]["found"]) == ("failed", False)
+
+    arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4600", "1191.384")
+    different = issuance_api.post(f"/api/issuance/{issued['id']}/verify")
+    assert different.status_code == 200, different.text
+    check = different.json()["verification"]
+    assert (check["outcome"], check["found"]) == ("mismatch", True)
+    assert check["differences"] == [{"field": "total", "sent": "4500", "found": "4600"}]
+    assert check["checked_at"].endswith("Z")
+
+    arca.operations["FEXGetCMP"] = fex_cmp_answer(1, 1, "4500", "1191.384")
+    verified = issuance_api.post(f"/api/issuance/{issued['id']}/verify").json()["verification"]
+    assert (verified["outcome"], verified["found"], verified["differences"]) == ("verified", True, [])
+    assert issuance_api.get(f"/api/issuance/{issued['id']}").json()["verification"] == verified
+    assert issuance_api.post("/api/issuance/nope/verify").status_code == 404
+    assert len(arca.called("FEXAuthorize")) == 1
 
 
 def test_api_preview_says_what_is_left(issuance_api, issuer, factura_c, category_version):

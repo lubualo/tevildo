@@ -5,10 +5,12 @@ against K (the only warning/danger), and own-category information.
 """
 from datetime import date, datetime
 from decimal import Decimal
+from itertools import count
 from types import SimpleNamespace
 
 import pytest
 
+from app.models.invoice import CREDIT_NOTE, INVOICE
 from app.services.monotributo_status import (
     CategoryTable,
     Profile,
@@ -54,10 +56,22 @@ LOCAL_INVOICES = [
 TODAY = date(2026, 12, 13)
 
 
+_IDS = count(1)
+
+
 def _inv(issue_date: str, total: str | None, number: str = "x", locked: bool = True):
     return SimpleNamespace(
-        issue_date=issue_date, invoice_number=number, total_ars=Decimal(total) if total else None,
+        id=f"inv-{next(_IDS)}", issue_date=issue_date, invoice_number=number,
+        total_ars=Decimal(total) if total else None, locked_at=datetime(2026, 12, 1) if locked else None,
+        document_kind=INVOICE, cancels_invoice_id=None,
+    )
+
+
+def _credit_note(cancels, issue_date: str, number: str = "nc", locked: bool = True):
+    return SimpleNamespace(
+        id=f"nc-{next(_IDS)}", issue_date=issue_date, invoice_number=number, total_ars=cancels.total_ars,
         locked_at=datetime(2026, 12, 1) if locked else None,
+        document_kind=CREDIT_NOTE, cancels_invoice_id=cancels.id,
     )
 
 
@@ -239,6 +253,49 @@ def test_a_breach_older_than_the_window_stays_in_the_history_only():
     status = build_status(TODAY, _profile(start=None), [_inv("2024-03-10", "1100.00", "00002-00000001")], tables)
     assert status.exclusion.peak.breached  # still shown, in red, as the historical peak
     assert (status.exclusion.percentage, status.exclusion.status) == (Decimal("0.00"), "safe")
+
+
+def test_a_sale_cancelled_the_same_day_never_enters_the_history():
+    # 1100 would pass K (1000), but its credit note has the same date: every
+    # rolling window that holds the invoice holds the credit note too
+    sale = _inv("2026-02-10", "1100.00", "00002-00000001")
+    documents = [sale, _credit_note(sale, "2026-02-10"), _inv("2026-03-01", "300.00", "00002-00000002")]
+    status = build_status(TODAY, _profile(start=None), documents, _flat_tables("1000.00"))
+    assert status.exclusion.totals.locked_total == Decimal("300.00")
+    assert status.exclusion.totals.cancelled == (sale,)
+    peak = status.exclusion.peak
+    assert (peak.invoice_number, peak.rolling_total, peak.breached) == ("00002-00000002", Decimal("300.00"), False)
+    assert status.exclusion.status == "safe"
+
+
+def test_a_sale_cancelled_later_still_counts_on_the_days_in_between():
+    # The pessimistic reading: until the credit note's date the sale was income.
+    # Judged on Feb 10 (credit note not issued yet) it passed K, and that stays
+    # in the history although today's total no longer has it.
+    sale = _inv("2026-02-10", "1100.00", "00002-00000001")
+    documents = [sale, _credit_note(sale, "2026-02-20", "00002-00000001")]
+    status = build_status(TODAY, _profile(start=None), documents, _flat_tables("1000.00"))
+    assert status.exclusion.totals.locked_total == Decimal(0)
+    assert status.exclusion.percentage == Decimal("0.00")
+    peak = status.exclusion.peak
+    assert (peak.issue_date, peak.rolling_total, peak.breached) == ("2026-02-10", Decimal("1100.00"), True)
+
+
+def test_a_credit_note_is_never_judged_as_an_income():
+    # Before any table only invoices are listed as unjudged, never their credit notes
+    sale = _inv("2026-02-10", "10.00", "00002-00000007")
+    documents = [sale, _credit_note(sale, "2026-02-12", "NC-1")]
+    status = build_status(TODAY, _profile(start=None), documents, _flat_tables(valid_from=date(2026, 6, 1)))
+    assert status.exclusion.unjudged == ("00002-00000007",)
+
+
+def test_a_cancelled_sale_leaves_the_recategorization_total():
+    sale = _inv("2026-05-04", "400.00", "00002-00000003")
+    documents = [_inv("2026-03-01", "150.00"), sale, _credit_note(sale, "2026-05-04")]
+    status = build_status(TODAY, _profile(start=None), documents, _flat_tables("5000.00"))
+    current = status.current_recategorization
+    assert current.computed_total == Decimal("150.00") and current.projected_category == "B"
+    assert status_to_json(status)["windows"]["current_recategorization"]["cancelled_count"] == 1
 
 
 def test_invoices_before_any_table_are_listed_as_unjudged():

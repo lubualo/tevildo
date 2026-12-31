@@ -14,6 +14,7 @@ from tests.conftest import SAMPLE_DIR
 
 ARCA_NAME = re.compile(r"^(\d{11})_(\d{3})_(\d{5})_(\d{8})\.pdf$")
 TYPE_CODES = {"001": "A", "006": "B", "011": "C", "019": "E"}
+CREDIT_NOTE_CODES = {"003": "A", "008": "B", "013": "C", "021": "E"}  # the letter of the invoices they cancel
 
 SAMPLES = sorted(SAMPLE_DIR.glob("*.pdf")) if SAMPLE_DIR.is_dir() else []
 ARCA_SAMPLES = [p for p in SAMPLES if ARCA_NAME.match(p.name)]
@@ -34,7 +35,12 @@ def test_parser_extracts_arca_fields(pdf_path):
     result = InvoiceParser(pdf_path).parse()
 
     assert result["success"] is True
-    assert result["invoice_type"] == TYPE_CODES[type_code]
+    assert result["invoice_type"] == (TYPE_CODES | CREDIT_NOTE_CODES)[type_code]
+    if type_code in CREDIT_NOTE_CODES:
+        assert result["document_kind"] == "credit_note"
+        assert re.fullmatch(r"\d{5}-\d{8}", result["cancels_number"])  # the invoice it cancels
+    else:
+        assert (result["document_kind"], result["cancels_number"]) == ("invoice", None)
     assert result["invoice_number"] == f"{pos}-{number}"
     date.fromisoformat(result["issue_date"])  # ISO-8601 YYYY-MM-DD
     assert result["cae"] and len(result["cae"]) == 14

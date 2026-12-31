@@ -18,6 +18,7 @@ erDiagram
   MONOTRIBUTO_CATEGORY_VERSION ||--o{ INVOICE : "category_version_id"
 
   INVOICE ||--o{ INVOICE_PARSE_ATTEMPT : "invoice_id"
+  INVOICE |o--o| INVOICE : "cancels_invoice_id (credit note → invoice)"
 
   INVOICE ||--o{ INVOICE_TAG : ""
   TAG ||--o{ INVOICE_TAG : ""
@@ -57,7 +58,7 @@ Metadata for stored PDFs (PDFs are **not** stored in the DB). The bytes live in 
 
 ### 2.2 `invoice`
 Central business entity.
-Represents one issued invoice and its immutable tax snapshot.
+Represents one issued invoice, or the credit note that cancels one, and its immutable tax snapshot.
 
 **Purpose**
 - Reporting
@@ -70,7 +71,9 @@ Represents one issued invoice and its immutable tax snapshot.
 - Dates: `issue_date`
 - Client snapshot: `client_name`, `client_tax_id`
 - Amounts: `currency`, `total_original`, `total_ars`
-- FX snapshot: `fx_rate` (`NUMERIC(12,6)`: ARCA's rates carry up to 6 decimals), `fx_date`, `fx_source` (`ARCA` when issued through ARCA: the rate declared on the invoice)
+- FX snapshot: `fx_rate` (`NUMERIC(12,6)`: ARCA's rates carry up to 6 decimals), `fx_date` (the day the rate is from: the issue date for an upload, the day of ARCA's rate for an invoice issued through ARCA), `fx_source` (`ARCA` when issued through ARCA: the rate declared on the invoice)
+- `document_kind` – `invoice` (default) or `credit_note` (a nota de crédito). Amounts are positive for both
+- `cancels_invoice_id` – credit notes only: the invoice it cancels, in full. Unique: one credit note per invoice
 - `arca_environment` – `homologacion` or `produccion` for an invoice issued through ARCA, `NULL` for an uploaded one. Test invoices are not filtered out of the totals
 - Relations:
   - `stored_file_id`
@@ -79,6 +82,8 @@ Represents one issued invoice and its immutable tax snapshot.
 **Notes**
 - Once `locked_at` is set, financial fields must be treated as immutable
 - FX and ARS totals are snapshots, not recomputed
+- A credit note can be locked only when it is linked to a locked invoice of the same type and currency, for the same amount, and is not dated before it (`services/invoice_rules.py`). An invoice that a credit note points at can't be deleted
+- How the pair counts in the Monotributo windows: DATA_MODEL.md §7
 
 ---
 
@@ -262,10 +267,10 @@ Every attempt to issue an invoice through ARCA (Phase 8), written **before** the
 - `id`, `environment`, `invoice_type` (`E` / `C`), `point_of_sale`, `number` (`BIGINT`)
 - `request_id` – the WSFEX request Id (`BIGINT`), E only; never reused
 - `template_id` – the template it came from
-- `request_json` – `{"arca": the exact fields sent, without the credentials, "printed": what the PDF shows}`
+- `request_json` – `{"arca": the exact fields sent, without the credentials, "printed": what the PDF shows, "rate_date": the day ARCA's rate is from (E), else null}`
 - `state` – `pending` (recorded, maybe sent), `authorized`, `rejected`, `unknown` (sent, answer unknown), `conflict` (ARCA has something else under this number), `not_issued`
 - `cae`, `cae_due_date` (ISO date)
-- `arca_result_json` – ARCA's answer and observations, plus every later check (`resolutions`)
+- `arca_result_json` – ARCA's answer and observations, plus every later check (`resolutions`) and every read-back of the authorized invoice (`verifications`: when, `verified` / `mismatch` / `failed`, the differences, what ARCA showed)
 - `error_code`, `error_message`, `resolution_note` (why a person dismissed a conflict)
 - `invoice_id` – the invoice it created, once authorized and its PDF stored
 - `created_at`, `sent_at`, `resolved_at` (naive UTC)
@@ -285,6 +290,7 @@ Every attempt to issue an invoice through ARCA (Phase 8), written **before** the
 - Unique `uq_invoice_template_active_name` on `invoice_template` (`name`) where `archived_at IS NULL`; `CHECK`s on its type, currency per type, punto de venta, amount, payment days and service period
 - `arca_issuance`: unique `uq_arca_issuance_unresolved` (`environment`, `invoice_type`, `point_of_sale`) where `state` is `pending`, `unknown` or `conflict` (one unresolved issuance blocks its sequence); unique `uq_arca_issuance_authorized_number` (+ `number`) where `state = 'authorized'`; unique `uq_arca_issuance_request_id` (`environment`, `request_id`); unique `invoice_id`; `CHECK`s on state, type, environment, number, `request_id` only and always for E, and `invoice_id` only when authorized
 - `CHECK` `valid_invoice_arca_environment` on `invoice.arca_environment`
+- Credit notes: unique `uq_invoice_cancels_invoice_id` on `invoice.cancels_invoice_id`; foreign key `fk_invoice_cancels_invoice` (invoice → invoice); `CHECK`s `valid_invoice_document_kind`, `valid_invoice_cancels_kind` (only a credit note has the link) and `valid_invoice_cancels_other` (never itself)
 
 ---
 

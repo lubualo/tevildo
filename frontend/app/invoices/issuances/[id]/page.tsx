@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronLeft, ExternalLink, Loader2 } from "lucide-react";
+import { ChevronLeft, CircleCheck, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -43,7 +43,7 @@ async function requestIssuance(id: string): Promise<Loaded> {
   return result.error ? { issuance: null, error: result.error } : parseIssuance(result.data, LOAD_FAILED);
 }
 
-/** One of the issuance's actions (resolve, dismiss, complete): the answer is the issuance as it is now. */
+/** One of the issuance's actions (resolve, dismiss, complete, verify): the answer is the issuance as it is now. */
 async function postAction(id: string, action: string, fallback: string, body?: unknown): Promise<Loaded> {
   try {
     const response = await apiFetch(`/api/issuance/${encodeURIComponent(id)}/${action}`, {
@@ -109,7 +109,127 @@ function IssueAgain({ issuance }: { issuance: Issuance }) {
   );
 }
 
-function Authorized({ issuance, busy, onComplete }: { issuance: Issuance; busy: boolean; onComplete: () => void }) {
+function VerifyButton({ busy, onVerify, again }: { busy: boolean; onVerify: () => void; again: boolean }) {
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={onVerify} disabled={busy}>
+      {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+      {busy ? "Consultando a ARCA…" : again ? "Verificar de nuevo" : "Verificar en ARCA"}
+    </Button>
+  );
+}
+
+/**
+ * Whether ARCA, asked to show the authorized invoice back, has what Tevildo
+ * sent. Reading it never changes the invoice; a difference is for a person.
+ */
+function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: boolean; onVerify: () => void }) {
+  const check = issuance.verification;
+  if (check === null) {
+    return (
+      <div className="mt-6 border-t pt-4" data-testid="verification">
+        <p className="text-sm font-medium">Sin verificar en ARCA</p>
+        <p className="mt-1 mb-3 max-w-[62ch] text-sm text-muted-foreground">
+          Todavía no se le pidió a ARCA que muestre esta factura para compararla con la que enviaste.
+        </p>
+        <VerifyButton busy={busy} onVerify={onVerify} again={false} />
+      </div>
+    );
+  }
+  if (check.outcome === "verified") {
+    return (
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-4" data-testid="verification">
+        <p className="flex items-start gap-2 text-sm">
+          <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            <span className="font-medium">Verificada en ARCA</span>
+            <span className="text-muted-foreground">
+              {" "}
+              el {formatDateTime(check.checked_at)}: tiene la misma factura que enviaste.
+            </span>
+          </span>
+        </p>
+        <VerifyButton busy={busy} onVerify={onVerify} again />
+      </div>
+    );
+  }
+  if (check.outcome === "failed") {
+    return (
+      <div className="mt-6 border-t pt-4" data-testid="verification">
+        <p className="text-sm font-medium">No se pudo verificar en ARCA</p>
+        <p className="mt-1 mb-3 max-w-[62ch] text-sm text-muted-foreground">
+          ARCA no respondió cuando se le pidió la factura para compararla ({formatDateTime(check.checked_at)}). La
+          factura vale igual: ya la autorizó. Podés pedírsela de nuevo cuando quieras.
+        </p>
+        <VerifyButton busy={busy} onVerify={onVerify} again />
+      </div>
+    );
+  }
+  return (
+    <div
+      className="mt-6 rounded-md border border-status-warning/30 bg-status-warning-tint p-4"
+      role="alert"
+      data-testid="verification"
+    >
+      <p className="flex items-start gap-2 text-sm font-medium text-status-warning">
+        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {check.found ? "ARCA tiene datos distintos de los que enviaste" : "ARCA no muestra esta factura"}
+      </p>
+      <p className="mt-1 max-w-[62ch] text-sm">
+        {check.found
+          ? "La factura está autorizada, pero lo que ARCA guarda no coincide con lo que Tevildo envió. Nada cambió acá: revisala en ARCA antes de usarla."
+          : "ARCA la autorizó, pero al pedírsela no la encontró. Nada cambió acá: revisala en ARCA antes de usarla."}{" "}
+        Consultado el {formatDateTime(check.checked_at)}.
+      </p>
+      {check.differences.length > 0 && (
+        <div className="mt-3 overflow-hidden rounded-md border bg-surface">
+          <table className="w-full table-fixed text-[13px] sm:text-sm">
+            <thead>
+              <tr className="border-b bg-wash text-left text-[13px] text-muted-foreground">
+                <th scope="col" className="w-[28%] px-2 py-2 font-medium sm:px-3">
+                  Dato
+                </th>
+                <th scope="col" className="px-2 py-2 font-medium sm:px-3">
+                  Lo que enviaste
+                </th>
+                <th scope="col" className="px-2 py-2 font-medium sm:px-3">
+                  Lo que tiene ARCA
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {check.differences.map((difference) => (
+                <tr key={difference.field}>
+                  <th scope="row" className="px-2 py-2 text-left font-normal text-muted-foreground sm:px-3">
+                    {COMPARED_LABELS[difference.field] ?? difference.field}
+                  </th>
+                  <td className="px-2 py-2 break-words tabular-nums sm:px-3">{compared(difference.sent)}</td>
+                  <td className="px-2 py-2 font-medium break-words text-status-warning tabular-nums sm:px-3">
+                    {compared(difference.found)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="mt-3">
+        <VerifyButton busy={busy} onVerify={onVerify} again />
+      </div>
+    </div>
+  );
+}
+
+function Authorized({
+  issuance,
+  busy,
+  onComplete,
+  onVerify,
+}: {
+  issuance: Issuance;
+  busy: boolean;
+  onComplete: () => void;
+  onVerify: () => void;
+}) {
   return (
     <Outcome title={issuance.pdf_missing ? "ARCA la autorizó, pero falta guardar la factura" : "ARCA autorizó la factura"}>
       <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-4">
@@ -151,6 +271,7 @@ function Authorized({ issuance, busy, onComplete }: { issuance: Issuance; busy: 
         )
       )}
       <Observations issuance={issuance} />
+      <Verification issuance={issuance} busy={busy} onVerify={onVerify} />
     </Outcome>
   );
 }
@@ -227,6 +348,13 @@ const COMPARED_LABELS: Record<string, string> = {
   service_from: "Período desde",
   service_to: "Período hasta",
   result: "Resultado",
+  invoice_type: "Tipo de comprobante (código)",
+  point_of_sale: "Punto de venta",
+  number: "Número",
+  client_name: "Cliente",
+  client_tax_id: "ID impositivo",
+  country: "País (código de ARCA)",
+  cae: "CAE",
 };
 
 /** ARCA's codes in the compared fields, in words (the code stays visible). */
@@ -240,7 +368,7 @@ const COMPARED_CODES: Record<string, string> = {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function compared(value: string | undefined): string {
-  if (value === undefined) return "—";
+  if (value === undefined || value === "") return "—";
   return ISO_DATE.test(value) ? formatDate(value) : (COMPARED_CODES[value] ?? value);
 }
 
@@ -490,6 +618,14 @@ export default function IssuancePage() {
     else toast("Factura guardada");
   };
 
+  const handleVerify = async () => {
+    const result = await run("verify", "No se pudo verificar en ARCA");
+    if (result.error) setActionError(result.error);
+    const outcome = result.issuance?.verification?.outcome;
+    if (outcome === "verified") toast("Verificada en ARCA");
+    if (outcome === "failed") toast("ARCA no respondió: no se pudo verificar");
+  };
+
   const handleDismiss = async (note: string) => {
     setDismissError(null);
     const result = await run("dismiss", "No se pudo descartar la emisión", { note });
@@ -539,7 +675,7 @@ export default function IssuancePage() {
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <IssuanceStatus issuance={issuance} />
-          {isTest(issuance.environment) && <TestBadge />}
+          {isTest(issuance.environment) && <TestBadge issued={issuance.state === "authorized"} />}
         </div>
       </div>
 
@@ -551,7 +687,9 @@ export default function IssuancePage() {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0" aria-live="polite">
-          {issuance.state === "authorized" && <Authorized issuance={issuance} busy={busy} onComplete={handleComplete} />}
+          {issuance.state === "authorized" && (
+            <Authorized issuance={issuance} busy={busy} onComplete={handleComplete} onVerify={handleVerify} />
+          )}
           {issuance.state === "rejected" && <Rejected issuance={issuance} />}
           {issuance.state === "not_issued" && <NotIssued issuance={issuance} />}
           {(issuance.state === "unknown" || issuance.state === "pending") && (

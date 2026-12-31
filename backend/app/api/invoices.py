@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import Invoice, StoredFile, InvoiceParseAttempt
+from app.models.invoice import CREDIT_NOTE, INVOICE
 from app.services.storage import (
     Storage,
     StorageIntegrityError,
@@ -21,7 +22,12 @@ from app.services.storage import (
     sha256_hex,
 )
 from app.api.schemas import InvoiceResponse, InvoiceListResponse, UploadResponse, FileInfo, InvoiceUpdate
-from app.services.invoice_rules import describe_missing, missing_lock_fields
+from app.services.invoice_rules import (
+    credit_note_lock_problem,
+    describe_missing,
+    link_problem,
+    missing_lock_fields,
+)
 from app.services.pdf_parser import InvoiceParser
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
@@ -42,7 +48,10 @@ async def list_invoices(
     """
     invoices = (
         db.query(Invoice)
-        .options(selectinload(Invoice.issuance))  # one query for the page, not one per invoice
+        # One query per relationship for the page, not one per invoice
+        .options(
+            selectinload(Invoice.issuance), selectinload(Invoice.cancels), selectinload(Invoice.cancelled_by)
+        )
         .order_by(Invoice.uploaded_at.desc())
         .offset(skip)
         .limit(limit)
@@ -202,6 +211,10 @@ async def lock_invoice(
             status_code=422,
             detail=f"No se puede bloquear: faltan datos ({describe_missing(missing)}). Completalos y guardá primero.",
         )
+    if invoice.document_kind == CREDIT_NOTE:
+        problem = credit_note_lock_problem(invoice, invoice.cancels)
+        if problem:
+            raise HTTPException(status_code=422, detail=f"No se puede bloquear: {problem}")
 
     # Lock the invoice with current timestamp
     invoice.locked_at = datetime.now(timezone.utc)
@@ -366,6 +379,9 @@ async def update_invoice(
 
     # Update only provided fields
     update_dict = update_data.model_dump(exclude_unset=True)
+    if update_dict.get("document_kind", "") is None:
+        del update_dict["document_kind"]  # the column is NOT NULL: null means "leave it"
+    _check_cancellation(db, invoice, update_dict)
 
     for field, value in update_dict.items():
         setattr(invoice, field, value)
@@ -380,6 +396,38 @@ async def update_invoice(
     db.refresh(invoice)
 
     return InvoiceResponse.model_validate(invoice)
+
+def _check_cancellation(db: Session, invoice: Invoice, update: dict) -> None:
+    """
+    Refuse (422) an update that would leave the credit-note link inconsistent.
+
+    `update` is adjusted in place: an invoice keeps no link, so turning a
+    credit note back into an invoice clears it.
+    """
+    kind = update.get("document_kind", invoice.document_kind)
+    if kind == INVOICE:
+        if update.get("cancels_invoice_id") is not None:
+            raise HTTPException(status_code=422, detail="Solo una nota de crédito puede anular una factura.")
+        if invoice.cancels_invoice_id is not None:
+            update["cancels_invoice_id"] = None
+        return
+    if invoice.cancelled_by is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Esta factura tiene una nota de crédito que la anula: no puede ser ella misma una nota de crédito.",
+        )
+    target_id = update.get("cancels_invoice_id")
+    if target_id is None or target_id == invoice.cancels_invoice_id:
+        return
+    if target_id == invoice.id:
+        raise HTTPException(status_code=422, detail="Una nota de crédito no puede anularse a sí misma.")
+    target = db.query(Invoice).filter(Invoice.id == target_id).first()
+    if target is None:
+        raise HTTPException(status_code=422, detail="No existe la factura que querés anular.")
+    problem = link_problem(target, already_cancelled=target.cancelled_by is not None)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+
 
 @router.delete("/{invoice_id}")
 async def delete_invoice(
@@ -407,6 +455,11 @@ async def delete_invoice(
         raise HTTPException(
             status_code=400,
             detail="Las facturas bloqueadas no se pueden eliminar.",
+        )
+    if invoice.cancelled_by is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Esta factura tiene una nota de crédito asociada. Desvinculá o eliminá primero la nota de crédito.",
         )
 
     # Get the stored file before deleting

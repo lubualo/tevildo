@@ -76,6 +76,19 @@ function PendingLine({ totals, withPendingPercentage }: { totals: WindowTotals; 
   );
 }
 
+/** Invoices of the window that a credit note cancelled: said so the totals can be explained. */
+function CancelledLine({ totals }: { totals: WindowTotals }) {
+  if (totals.cancelled_count === 0) {
+    return null;
+  }
+  return (
+    <p className="mt-3 text-xs text-muted-foreground" data-testid={`cancelled-${totals.key}`}>
+      Anuladas por nota de crédito (no suman): {totals.cancelled_count}{" "}
+      {totals.cancelled_count === 1 ? "factura" : "facturas"}
+    </p>
+  );
+}
+
 /** The exclusion window: the one real alert. A runway from zero to category K. */
 export function ExclusionPanel({ data }: { data: UsageResponse }) {
   const totals = data.windows.exclusion;
@@ -134,6 +147,7 @@ export function ExclusionPanel({ data }: { data: UsageResponse }) {
       </p>
 
       <PendingLine totals={totals} withPendingPercentage={exclusion.with_pending_percentage} />
+      <CancelledLine totals={totals} />
       {exclusion.peak && (
         <p className={cn("mt-2 text-xs", exclusion.peak.breached ? "text-status-danger" : "text-muted-foreground")}>
           Máximo histórico: {formatPercent(exclusion.peak.percentage)} de K al {formatDate(exclusion.peak.issue_date)}
@@ -242,6 +256,7 @@ export function RecategorizationPanel({
         <p className="mt-4 text-sm text-muted-foreground">{recat.reason}</p>
       )}
       <PendingLine totals={totals} />
+      <CancelledLine totals={totals} />
       {activityStartMissing && (
         <p className="mt-3 text-xs text-muted-foreground">
           Si tenés menos de 12 meses de actividad, cargá el inicio de actividad en{" "}
