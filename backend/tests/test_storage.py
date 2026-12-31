@@ -163,6 +163,9 @@ def test_upload_stores_under_relative_path(client, api_storage, db_session):
     assert sf.relative_path.startswith("invoices/") and sf.relative_path.endswith(".pdf")
     assert api_storage.get(sf.relative_path) == content
     assert sf.sha256 == sha256_hex(content)
+    # An upload was not issued through ARCA
+    shown = client.get(f"/api/invoices/{invoice_id}").json()
+    assert shown["arca_environment"] is None and shown["issuance"] is None
 
     assert client.delete(f"/api/invoices/{invoice_id}").status_code == 200
     assert not api_storage.exists(sf.relative_path)

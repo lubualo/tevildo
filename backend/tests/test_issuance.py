@@ -218,7 +218,28 @@ def test_factura_e_request_follows_the_manual():
         "Pro_ds": "Software development", "Pro_qty": "1", "Pro_umed": 7, "Pro_precio_uni": "4500.00",
         "Pro_bonificacion": "0", "Pro_total_item": "4500.00",
     }]
-    assert "Permiso_existente" not in request and "Incoterms" not in request  # services
+    assert request["Permiso_existente"] == "" and "Incoterms" not in request  # services
+
+
+def test_factura_e_sends_the_empty_export_permit_tag():
+    """ARCA rejects a service invoice without the tag (1550), so the empty value must reach the XML."""
+    from lxml import etree
+
+    from app.services.arca.soap import _client
+    from app.services.arca.transport import Service
+
+    request = wsfex.build_request(wsfex.FacturaE(
+        7, 4, 2, TODAY, USD, Decimal("1191.384012"), 212, "Acme Inc.", "1 Main St", "12-3456789", 2,
+        "Software development", date(2027, 1, 17), "",
+    ))
+    client = _client(Service.WSFEX)
+    envelope = client.create_message(
+        client.service, "FEXAuthorize", Auth={"Token": "t", "Sign": "s", "Cuit": 20111111112}, Cmp=request
+    )
+    tags = [etree.QName(element).localname for element in envelope.iter()]
+    assert tags[tags.index("Tipo_expo") + 1] == "Permiso_existente"
+    permit = next(element for element in envelope.iter() if etree.QName(element).localname == "Permiso_existente")
+    assert not permit.text
 
 
 # --- Judging ARCA's answers --------------------------------------------------------
@@ -354,6 +375,7 @@ def test_an_outdated_preview_sends_nothing(db_session, arca, storage, issuer, fa
 def test_missing_issuer_data_sends_nothing(db_session, arca, storage, factura_e, clock):
     shown = preview(db_session, arca, factura_e, clock)
     assert shown.missing_issuer_fields == ["razón social", "domicilio comercial", "ingresos brutos", "inicio de actividades"]
+    assert shown.issuer_name is None and shown.issuer_address is None
     with pytest.raises(service.IssueRefused, match="Completá en Ajustes"):
         issue(db_session, arca, storage, factura_e, clock)
     assert arca.called("FEXAuthorize") == []
@@ -614,17 +636,25 @@ def test_qr_of_a_factura_e_has_the_rate_and_no_document():
 
 
 def _pdf_text(pdf: bytes) -> tuple[str, int]:
+    """The page as lines of text (labels sit over or beside their values), and how many rectangles it has."""
     with pdfplumber.open(io.BytesIO(pdf)) as document:
         page = document.pages[0]
         return page.extract_text(), len(page.rects)
 
 
+def _watermark(pdf: bytes) -> str:
+    """The text drawn at an angle across the page."""
+    with pdfplumber.open(io.BytesIO(pdf)) as document:
+        return "".join(char["text"] for char in document.pages[0].chars if char["matrix"][1] != 0)
+
+
 def test_the_pdf_reads_back():
     text, rects = _pdf_text(render_invoice(_document()))
     for expected in (
-        "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", "FACTURA", "Punto de venta: 00003", "Comp. Nro: 00000008",
-        "Enyare SA", "CUIT: 20111111112", "Importe total: $ 160.000,00", f"CAE N°: {CAE}",
-        "Fecha de vto. de CAE: 28/12/2026", "Período facturado desde: 01/11/2026",
+        "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", "FACTURA", "COD. 011", "Punto de venta Comp. Nro",
+        "00003 00000008", "Enyare SA", "CUIT 20111111112", "Importe total", "$ 160.000,00", "CAE N°", CAE,
+        "Fecha de vto. de CAE", "28/12/2026", "Período facturado desde hasta Fecha de vto. para el pago",
+        "01/11/2026 30/11/2026 17/01/2027", "Ingresos Brutos 901-123456-7",
     ):
         assert expected in text, expected
     assert rects > 100  # the QR's modules
@@ -632,8 +662,9 @@ def test_the_pdf_reads_back():
 
 def test_the_pdf_is_deterministic_and_marks_only_test_invoices():
     assert render_invoice(_document()) == render_invoice(_document())
-    text, _ = _pdf_text(render_invoice(_document(is_test=False)))
-    assert "SIN VALIDEZ FISCAL" not in text
+    assert _watermark(render_invoice(_document())) == "SIN VALIDEZ FISCAL"
+    real = render_invoice(_document(is_test=False))
+    assert "SIN VALIDEZ FISCAL" not in _pdf_text(real)[0] and _watermark(real) == ""
 
 
 def test_an_english_factura_e_pdf():
@@ -642,8 +673,8 @@ def test_an_english_factura_e_pdf():
         client_id_label="Tax ID", client_id="12-3456789", client_country="ESTADOS UNIDOS",
         client_iva_condition=None, payment_method="Transferencia bancaria", qr_doc_type=None, qr_doc_number=None,
     )))
-    assert "INVOICE" in text and "Total: USD 4.500,00" in text and "$ 5.361.228,00" in text
-    assert "Tax ID: 12-3456789" in text
+    assert "INVOICE" in text and "Total" in text and "USD 4.500,00" in text and "$ 5.361.228,00" in text
+    assert "Tax ID 12-3456789" in text and "Exchange rate 1.191,384000" in text
 
 
 # --- The Monotributo projection ------------------------------------------------------------------
@@ -670,10 +701,18 @@ def test_projection_below_k():
     assert check.percent_after == Decimal("15.00") and check.level_after == "safe"
 
 
+def test_projection_says_what_is_left():
+    check = check_issue(TODAY, PROFILE, [_invoice("2026-06-01", "10000000")], [_table()], TODAY, Decimal("5000000"), NOW)
+    assert check.left_to_k == Decimal("85000000.00")
+    # 15 M projects B (limit 100 M × 2 / 11): what is left before it projects C, rounded down
+    assert check.category_after == "B" and check.category_left == Decimal("3181818.18")
+
+
 def test_projection_counts_pending_invoices_pessimistically():
     invoices = [_invoice("2026-06-01", "60000000"), _invoice("2026-07-01", "39000000", locked=False)]
     check = check_issue(TODAY, PROFILE, invoices, [_table()], TODAY, Decimal("2000000"), NOW)
     assert check.exceeds_k and check.level_after == "danger"
+    assert check.left_to_k == Decimal("-1000000.00") and check.category_left is None  # over K: nothing left
 
 
 def test_projection_reaching_k_exactly_is_not_passing_it():
@@ -684,11 +723,25 @@ def test_projection_reaching_k_exactly_is_not_passing_it():
 def test_projection_shows_the_category_moving_up():
     check = check_issue(TODAY, PROFILE, [_invoice("2026-08-01", "9000000")], [_table()], TODAY, Decimal("5000000"), NOW)
     assert (check.category_before, check.category_after) == ("A", "B")
+    # The ladder: the recategorization total on the table, without and with the invoice
+    assert check.ladder.limits == _table().limits and not check.ladder.annualized
+    assert (check.ladder.total_before, check.ladder.total_after) == (Decimal("9000000"), Decimal("14000000"))
+
+
+def test_ladder_uses_the_annualized_total():
+    started_in_july = Profile("Ana", "C", "services", date(2026, 7, 1))
+    check = check_issue(
+        TODAY, started_in_july, [_invoice("2026-08-01", "3000000")], [_table()], TODAY, Decimal("1000000"), NOW
+    )
+    # 6 months of activity: every peso counts double against the annual limits
+    assert check.ladder.annualized
+    assert (check.ladder.total_before, check.ladder.total_after) == (Decimal("6000000"), Decimal("8000000"))
 
 
 def test_projection_without_category_tables_isnt_judged():
     check = check_issue(TODAY, PROFILE, [], [], TODAY, Decimal("5000000"), NOW)
     assert not check.judged and not check.exceeds_k and check.percent_after is None
+    assert check.left_to_k is None and check.category_left is None and check.ladder is None
 
 
 # --- The API ----------------------------------------------------------------------------------------
@@ -713,12 +766,17 @@ def test_api_preview_issue_list_and_pdf(issuance_api, arca, issuer, factura_e):
     assert (shown["number_text"], shown["rate"], shown["rate_date"]) == ("00004-00000001", RATE, "2026-12-17")
     assert shown["total_ars"] == "5361228.00" and shown["is_test"] and shown["blocked_by"] is None
     assert shown["service_from"] == "2026-11-01" and shown["payment_due"] == "2027-01-17"
+    assert (shown["issuer_name"], shown["issuer_address"]) == ("Ana Pérez", "Av. Siempreviva 742, CABA")
+    assert (shown["client_id_label"], shown["client_id"]) == ("Tax ID", "12-3456789")
+    assert shown["client_country"] == "ESTADOS UNIDOS" and shown["client_iva_condition"] is None
+    assert shown["payment_method"] == "Transferencia bancaria"
     assert arca.called("FEXAuthorize") == []
 
     issued = issuance_api.post("/api/issuance", json=body | {"expected_number": 1, "expected_rate": shown["rate"]})
     assert issued.status_code == 200, issued.text
     issued = issued.json()
     assert issued["state"] == "authorized" and issued["cae"] == CAE and not issued["pdf_missing"]
+    assert issued["resolve_after"] is None and issued["conflict"] is None  # nothing left to resolve
     assert [row["id"] for row in issuance_api.get("/api/issuance").json()] == [issued["id"]]
     assert issuance_api.get(f"/api/issuance/{issued['id']}").json()["number_text"] == "00004-00000001"
 
@@ -726,6 +784,28 @@ def test_api_preview_issue_list_and_pdf(issuance_api, arca, issuer, factura_e):
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     invoice = issuance_api.get(f"/api/invoices/{issued['invoice_id']}").json()
     assert invoice["status"] == "ISSUED" and invoice["fx_source"] == "ARCA" and invoice["locked_at"]
+    # The invoice says where it came from: the test environment, and ARCA's authorization
+    assert (invoice["point_of_sale"], invoice["arca_environment"]) == ("00004", "homologacion")
+    assert invoice["issuance"] == {"id": issued["id"], "cae": CAE, "cae_due_date": "2026-12-28"}
+    (listed,) = issuance_api.get("/api/invoices").json()["invoices"]
+    assert listed["arca_environment"] == "homologacion" and listed["issuance"]["id"] == issued["id"]
+
+
+def test_api_preview_says_what_is_left(issuance_api, issuer, factura_c, category_version):
+    body = {"template_id": factura_c.id, "issue_date": "2026-12-18", "amount": "160000.00"}
+    shown = issuance_api.post("/api/issuance/preview", json=body).json()
+    # A Factura C names its client by document and IVA condition
+    assert (shown["client_id_label"], shown["client_id"]) == ("CUIT", CLIENT_CUIT)
+    assert shown["client_iva_condition"] == "IVA Responsable Inscripto"
+    assert shown["client_country"] is None and shown["payment_method"] is None
+    check = shown["check"]
+    assert check["judged"] and Decimal(check["left_to_k"]) == Decimal(check["limit_k"]) - Decimal("160000.00")
+    assert check["category_after"] and Decimal(check["category_left"]) > 0
+    ladder = check["ladder"]
+    assert [step["letter"] for step in ladder["steps"]] == list("ABCDEFGHIJK")
+    assert ladder["steps"][-1]["limit"] == f"{Decimal(check['limit_k']):.2f}"
+    # The issuer started in February: 11 months of activity, so the total is annualized (× 12 / 11)
+    assert ladder["annualized"] and (ladder["total_before"], ladder["total_after"]) == ("0.00", "174545.45")
 
 
 def test_api_reports_why_nothing_was_sent(issuance_api, arca, issuer, factura_e):
@@ -748,6 +828,42 @@ def test_api_unresolved_issuances_come_first(issuance_api, arca, db_session, iss
     assert states == ["unknown", "rejected"]
     resp = issuance_api.post(f"/api/issuance/{unknown['id']}/resolve")
     assert resp.status_code == 409 and "Esperá" in resp.json()["detail"]
+    # The response says from when asking is accepted, so the UI can count down to it
+    sent_at, resolve_after = (datetime.fromisoformat(unknown[key].rstrip("Z")) for key in ("sent_at", "resolve_after"))
+    assert resolve_after - sent_at == service.RESOLVE_WAIT
+
+
+def test_api_shows_both_sides_of_a_conflict_until_it_is_dismissed(issuance_api, arca, issuer, factura_c, monkeypatch):
+    monkeypatch.setattr(service, "RESOLVE_WAIT", timedelta(0))
+    body = {"template_id": factura_c.id, "issue_date": "2026-12-18", "amount": "160000.00", "expected_number": 1}
+    arca.operations["FECAESolicitar"] = requests.ConnectionError()
+    unknown = issuance_api.post("/api/issuance", json=body).json()
+    assert unknown["state"] == "unknown" and unknown["conflict"] is None
+
+    arca.operations["FECompConsultar"] = fe_consult_answer(1, "999.00")  # another invoice with our number
+    arca.operations["FECompUltimoAutorizado"] = wsfe_answer(1)
+    conflict = issuance_api.post(f"/api/issuance/{unknown['id']}/resolve").json()
+    assert conflict["state"] == "conflict" and conflict["unresolved"] and conflict["resolve_after"]
+    sides = conflict["conflict"]
+    assert (sides["sent"]["total"], sides["found"]["total"], sides["last_number"]) == ("160000", "999", 1)
+    assert sides["sent"].keys() == sides["found"].keys()
+
+    resp = issuance_api.post(f"/api/issuance/{unknown['id']}/dismiss", json={"note": "corto"})
+    assert resp.status_code == 422
+    dismissed = issuance_api.post(
+        f"/api/issuance/{unknown['id']}/dismiss", json={"note": "Es una factura emitida desde la web de ARCA."},
+    ).json()
+    assert dismissed["state"] == "not_issued" and dismissed["conflict"] is None and dismissed["resolve_after"] is None
+    assert dismissed["resolution_note"].startswith("Es una factura")
+
+
+def test_a_number_arca_used_without_an_invoice_is_a_conflict_with_nothing_found(
+    db_session, arca, storage, unknown_c, clock,
+):
+    arca.operations["FECompConsultar"] = fe_consult_not_found()
+    arca.operations["FECompUltimoAutorizado"] = wsfe_answer(1)
+    conflict = service.conflict_of(resolve(db_session, arca, storage, unknown_c, clock))
+    assert conflict.found is None and conflict.last_number == 1 and conflict.sent["total"] == "160000"
 
 
 def test_api_needs_arca_enabled_and_a_certificate(client, arca, issuer, factura_c, monkeypatch):

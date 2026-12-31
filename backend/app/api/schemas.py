@@ -7,6 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validat
 
 from app.services.invoice_rules import missing_lock_fields
 
+class InvoiceIssuance(BaseModel):
+    """ARCA's authorization of an invoice Tevildo issued."""
+    id: str
+    cae: Optional[str] = None
+    cae_due_date: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class InvoiceResponse(BaseModel):
     """Response model for a single invoice."""
     id: str
@@ -14,6 +23,7 @@ class InvoiceResponse(BaseModel):
     uploaded_at: datetime
     issue_date: Optional[str] = None
     invoice_type: Optional[str] = None
+    point_of_sale: Optional[str] = None
     invoice_number: Optional[str] = None
     client_name: Optional[str] = None
     client_tax_id: Optional[str] = None
@@ -25,6 +35,10 @@ class InvoiceResponse(BaseModel):
     fx_source: Optional[str] = None
     notes: Optional[str] = None
     locked_at: Optional[datetime] = None
+    # Issued by Tevildo through ARCA: the environment ("homologacion": a test
+    # without fiscal value) and the authorization. Both null for uploads.
+    arca_environment: Optional[str] = None
+    issuance: Optional[InvoiceIssuance] = None
 
     model_config = ConfigDict(from_attributes=True)  # Allows conversion from ORM models
 

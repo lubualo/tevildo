@@ -132,7 +132,7 @@ function UploadForm({ onUploaded }: { onUploaded: (id: string) => void }) {
   );
 }
 
-export function UploadInvoiceButton() {
+export function UploadInvoiceButton({ variant = "default" }: { variant?: "default" | "outline" }) {
   const router = useRouter();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [open, setOpen] = useState(false);
@@ -144,7 +144,7 @@ export function UploadInvoiceButton() {
   };
 
   const trigger = (
-    <Button>
+    <Button variant={variant}>
       <Upload aria-hidden="true" />
       {TITLE}
     </Button>

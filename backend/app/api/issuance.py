@@ -65,6 +65,20 @@ class DismissBody(BaseModel):
     note: Annotated[str, Field(min_length=service.MIN_NOTE_LENGTH, max_length=2000)]
 
 
+class LadderStep(BaseModel):
+    letter: str
+    limit: str
+
+
+class LadderResponse(BaseModel):
+    """The recategorization total on the category table, without and with the invoice."""
+
+    steps: list[LadderStep]  # A to K, each with its annual limit
+    total_before: str
+    total_after: str
+    annualized: bool
+
+
 class CheckResponse(BaseModel):
     judged: bool
     # Decimal strings; money never travels as a float
@@ -77,6 +91,11 @@ class CheckResponse(BaseModel):
     exceeds_k: bool
     category_before: str | None
     category_after: str | None
+    # Once this invoice is issued: ARS left before K (negative: over), and
+    # before the projected category moves up
+    left_to_k: str | None
+    category_left: str | None
+    ladder: LadderResponse | None
 
 
 class PreviewResponse(BaseModel):
@@ -96,12 +115,31 @@ class PreviewResponse(BaseModel):
     service_to: str
     payment_due: str
     client_name: str
+    # How the invoice will identify the client (e.g. "CUIT" + its number, or "Tax ID")
+    client_id_label: str
+    client_id: str | None
+    client_iva_condition: str | None
+    client_country: str | None
+    payment_method: str | None
     description: str
+    # From Ajustes; null while missing (see missing_issuer_fields)
+    issuer_name: str | None
+    issuer_address: str | None
     is_test: bool
     check: CheckResponse
     missing_issuer_fields: list[str]
     # An unresolved issuance on this sequence: issuing waits until it is resolved
     blocked_by: str | None
+
+
+class ConflictResponse(BaseModel):
+    """A conflict's two sides, field by field (dates ISO, amounts as plain decimals)."""
+    asked_at: str
+    # ARCA's last authorized number on the sequence when it was asked
+    last_number: int
+    sent: dict[str, str]
+    # Null: ARCA used the number but has no invoice under it
+    found: dict[str, str] | None
 
 
 class IssuanceResponse(BaseModel):
@@ -135,6 +173,9 @@ class IssuanceResponse(BaseModel):
     created_at: str
     sent_at: str | None
     resolved_at: str | None
+    # Unresolved only: from when "Consultar a ARCA" is accepted
+    resolve_after: str | None
+    conflict: ConflictResponse | None
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -144,6 +185,12 @@ def _iso(moment: datetime | None) -> str | None:
 def _check(check: IssueCheck) -> CheckResponse:
     def text(value: Decimal | None) -> str | None:
         return None if value is None else f"{value:f}"
+    ladder = check.ladder and LadderResponse(
+        steps=[LadderStep(letter=letter, limit=f"{limit:.2f}") for letter, limit in sorted(check.ladder.limits.items())],
+        total_before=f"{check.ladder.total_before:.2f}",
+        total_after=f"{check.ladder.total_after:.2f}",
+        annualized=check.ladder.annualized,
+    )
     return CheckResponse(
         judged=check.judged,
         limit_k=text(check.limit_k),
@@ -155,12 +202,25 @@ def _check(check: IssueCheck) -> CheckResponse:
         exceeds_k=check.exceeds_k,
         category_before=check.category_before,
         category_after=check.category_after,
+        left_to_k=text(check.left_to_k),
+        category_left=text(check.category_left),
+        ladder=ladder,
+    )
+
+
+def _conflict(row: ArcaIssuance) -> ConflictResponse | None:
+    conflict = service.conflict_of(row)
+    if conflict is None:
+        return None
+    return ConflictResponse(
+        asked_at=conflict.asked_at + "Z", last_number=conflict.last_number, sent=conflict.sent, found=conflict.found,
     )
 
 
 def _issuance(row: ArcaIssuance) -> IssuanceResponse:
     printed = json.loads(row.request_json)["printed"]
     result = json.loads(row.arca_result_json) if row.arca_result_json else {}
+    unresolved = row.state in UNRESOLVED_STATES
     return IssuanceResponse(
         id=row.id,
         environment=row.environment,
@@ -171,7 +231,7 @@ def _issuance(row: ArcaIssuance) -> IssuanceResponse:
         request_id=row.request_id,
         template_id=row.template_id,
         state=row.state,
-        unresolved=row.state in UNRESOLVED_STATES,
+        unresolved=unresolved,
         pdf_missing=row.state == "authorized" and row.invoice_id is None,
         issue_date=printed["issue_date"],
         client_name=printed["client_name"],
@@ -189,10 +249,13 @@ def _issuance(row: ArcaIssuance) -> IssuanceResponse:
         created_at=_iso(row.created_at),
         sent_at=_iso(row.sent_at),
         resolved_at=_iso(row.resolved_at),
+        resolve_after=_iso(service.resolvable_at(row)) if unresolved else None,
+        conflict=_conflict(row),
     )
 
 
 def _preview(preview: service.Preview) -> PreviewResponse:
+    client = service.printed_client(preview.template)
     return PreviewResponse(
         template_id=preview.template.id,
         invoice_type=preview.invoice_type,
@@ -209,7 +272,14 @@ def _preview(preview: service.Preview) -> PreviewResponse:
         service_to=preview.service_to.isoformat(),
         payment_due=preview.payment_due.isoformat(),
         client_name=preview.template.client_name,
+        client_id_label=client.id_label,
+        client_id=client.id,
+        client_iva_condition=client.iva_condition,
+        client_country=client.country,
+        payment_method=client.payment_method,
         description=preview.template.description,
+        issuer_name=preview.issuer_name,
+        issuer_address=preview.issuer_address,
         is_test=True,  # homologación only until Phase 9
         check=_check(preview.check),
         missing_issuer_fields=preview.missing_issuer_fields,

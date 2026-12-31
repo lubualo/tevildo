@@ -38,6 +38,10 @@ export interface Invoice {
   locked_at: string | null;
   // Fields still required before locking (rule lives in the backend)
   missing_lock_fields: string[];
+  point_of_sale: string | null;
+  // Issued through ARCA by the app: "homologacion" (a test invoice) or "produccion"
+  arca_environment: string | null;
+  issuance: { id: string; cae: string | null; cae_due_date: string | null } | null;
 }
 
 export interface ParsedDataAttempt {

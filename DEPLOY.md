@@ -291,7 +291,7 @@ Below it, "Últimas facturas en ARCA de prueba" says until when the certificate 
 
 ### Issuing invoices (test environment only)
 
-`/api/issuance` issues Factura E and C in ARCA's test environment from a template (the screens come in Phase 8 step 3). It needs `ARCA_ENABLED` and the certificate; the code refuses ARCA's real environment until Phase 9, so production, which has no certificate, can't issue anything. Each issued invoice is saved locked, with its PDF marked "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", and counts in the totals. If an issue ends without an answer, its sequence stays blocked until "Consultar a ARCA" settles it: never issue the same invoice again from ARCA's website meanwhile.
+Facturas → "Emitir factura" (`/api/issuance`) issues Factura E and C in ARCA's test environment from a template: preview, confirm, result. Every attempt and its outcome is in Facturas → "Emisiones". It needs `ARCA_ENABLED` and the certificate; the code refuses ARCA's real environment until Phase 9, so production, which has no certificate, can't issue anything. Each issued invoice is saved locked, with its PDF marked "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", and counts in the totals. If an issue ends without an answer, its sequence stays blocked until "Consultar a ARCA" settles it: never issue the same invoice again from ARCA's website meanwhile.
 
 ### Against the local data: `make verify-prod`
 

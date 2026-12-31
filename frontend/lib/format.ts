@@ -116,3 +116,16 @@ export function formatDateTime(iso: string): string {
     minute: "2-digit",
   });
 }
+
+/** Today's date in Argentina as YYYY-MM-DD (the default date of a new invoice). */
+export function argentinaToday(now: Date = new Date()): string {
+  // en-CA writes dates as YYYY-MM-DD
+  return now.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+}
+
+const rateFormatter = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+
+/** ARCA's exchange rate, pesos per unit: "$ 1.191,384" (up to its 6 decimals, trailing zeros dropped). */
+export function formatRate(rate: string): string {
+  return `$ ${rateFormatter.format(Number(rate))}`;
+}

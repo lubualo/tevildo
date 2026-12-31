@@ -88,8 +88,8 @@ This document explains the architectural decisions behind **Tevildo** and serves
 - `report_summary.py` – the per-window summary shared by the Excel and the ZIP README
 - `excel_report.py`, `zip_export.py` – exports for the accountant
 - `templates.py` – which client fields each invoice type needs (E: country, tax ID abroad, address, language; C: document with its check digit, IVA condition)
-- `issue_check.py` – the Monotributo check before issuing: the rolling total with the new invoice against K (pending invoices counted), and the projected category
-- `invoice_pdf.py` – the PDF of an issued invoice (reportlab, deterministic) with ARCA's QR code
+- `issue_check.py` – the Monotributo check before issuing: the rolling total with the new invoice against K (pending invoices counted), the projected category, and what is left of each
+- `invoice_pdf.py` – the PDF of an issued invoice (reportlab, deterministic, IBM Plex Sans from `fonts/`) with ARCA's QR code
 - `fx_reference.py` – the dólar MEP quote for showing amounts in US$ (dolarapi.com, ArgentinaDatos as fallback), stored append-only in `fx_reference_rate`
 - `arca/` – ARCA web services: `transport.py` (endpoints, TLS, timeouts; network failures come back as outcomes, not exceptions), `request_log.py` (redacted audit trail in `arca_request_log`), `health.py` (checks that need no certificate), `credentials.py` (the certificate and key, checked together), `soap.py` (zeep writes and reads the messages, `transport.py` sends them), `wsaa.py` (login), `tickets.py` (the current access tickets), `wsfe.py` and `wsfex.py` (Factura C and E: build, send, judge the answer, find an invoice, ARCA's rate), `authorization.py` (what an answer means: authorized, rejected or unknown), `environment.py` (the active environment; PRODUCCION is refused), `issuance.py` (the issuing protocol below), `last_numbers.py`, `codes.py` (ARCA's countries, languages, document types and IVA conditions, kept in `codes.json`)
 
@@ -122,6 +122,16 @@ ARCA numbers invoices in sequence per type and punto de venta, and an authorized
 6. **Complete.** An authorized issuance becomes a locked invoice (`status = ISSUED`, `fx_source = ARCA`, the environment), with its PDF stored at `invoices/YYYY/MM/<issuance id>.pdf`. If storing fails the CAE is kept and "complete" finishes it later; it is idempotent.
 
 Every call is in `arca_request_log` (without token and sign) and every check in the issuance's `arca_result_json`. The PDF is rebuilt from the issuance's `printed` snapshot, so it matches byte for byte. Homologación invoices say "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL". `environment.py` makes the code refuse PRODUCCION, before any call or row, until Phase 9.
+
+The PDF shows what ARCA's own shows, in the same places (letter box with the type code, issuer, client, item, totals, CAE and QR), set in IBM Plex Sans. The two font files are in `services/fonts/` (SIL Open Font License) and are embedded as subsets; reportlab subsets them the same way every time, which a test checks.
+
+**The screens** (`frontend/app/invoices/`):
+
+- `issue/`: template, date and amount on the left; "Vista previa" asks the API and draws the invoice as it would be issued (`components/issue-preview.tsx`), with the Monotributo check under it, each figure on its own scale: the rolling total against K, and the recategorization total on the category ladder (A to K), with what is left before K and before the projected category moves up. Changing any input drops the preview. "Emitir" opens a confirmation that says exactly what will be sent; it says when the invoice moves the projected category (information only), and past K it also needs a checkbox. The request is sent once: if no answer reaches the browser, the page doesn't retry and points to Emisiones.
+- `issuances/[id]/`: the result, one page per issuance, whatever the outcome: authorized (CAE, links to the invoice and its PDF), rejected (ARCA's words; the number is free), no answer ("Consultar a ARCA", disabled until `resolve_after`), conflict (what was sent beside what ARCA has; re-check, or dismiss with a note) and PDF missing ("Completar").
+- `issuances/`: every issuance, the unresolved ones first. Facturas shows a banner while one is unresolved.
+
+An invoice issued in homologación carries a "Prueba" badge everywhere it is listed. Test invoices are not filtered out of the Monotributo totals (decided for Phase 8: the local and preview databases are test data).
 
 ---
 

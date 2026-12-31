@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileStack, FileText } from "lucide-react";
+import { FileText, Send, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -16,6 +16,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Invoice } from "@/lib/schemas/invoice";
 import { type LoadResult, loadJson } from "@/lib/api";
+import { issuanceListSchema, type Issuance } from "@/lib/schemas/issuance";
 import { formatArs, formatDate, formatInCurrency } from "@/lib/format";
 import { ErrorAlert } from "@/components/error-alert";
 import { InvoiceStatus } from "@/components/invoice-status";
@@ -30,6 +31,54 @@ interface InvoiceListResponse {
 }
 
 const requestInvoices = () => loadJson<InvoiceListResponse>("/api/invoices", "No se pudieron cargar las facturas");
+
+const TEST_ENVIRONMENT = "homologacion";
+const LINK = "font-medium text-celeste underline-offset-4 hover:text-foreground hover:underline";
+
+/**
+ * The issuances that wait for the user (no answer, conflict, missing PDF).
+ * The banner is an extra: when this can't be loaded, the page works without it.
+ */
+async function requestOpenIssuances(): Promise<Issuance[]> {
+  const result = await loadJson<unknown>("/api/issuance", "");
+  const parsed = result.error ? null : issuanceListSchema.safeParse(result.data);
+  return parsed?.success ? parsed.data.filter((issuance) => issuance.unresolved || issuance.pdf_missing) : [];
+}
+
+function OpenIssuancesBanner({ issuances }: { issuances: Issuance[] }) {
+  if (issuances.length === 0) return null;
+  const [first] = issuances;
+  return (
+    <div
+      role="status"
+      className="mb-4 flex items-start gap-3 rounded-md border border-status-warning/30 bg-status-warning-tint px-4 py-3 text-sm text-status-warning"
+    >
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <p className="min-w-0">
+        {issuances.length === 1
+          ? `La emisión de la Factura ${first.invoice_type} ${first.number_text} quedó sin resolver.`
+          : `Hay ${issuances.length} emisiones sin resolver.`}{" "}
+        Hasta resolverla no se puede emitir otra en ese punto de venta.{" "}
+        <Link
+          href={issuances.length === 1 ? `/invoices/issuances/${first.id}` : "/invoices/issuances"}
+          className="font-medium underline underline-offset-4"
+        >
+          {issuances.length === 1 ? "Resolverla" : "Ver Emisiones"}
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function invoiceStatus(invoice: Invoice) {
+  return (
+    <InvoiceStatus
+      status={invoice.status}
+      locked={invoice.locked_at !== null}
+      test={invoice.arca_environment === TEST_ENVIRONMENT}
+    />
+  );
+}
 
 function TotalCell({ invoice }: { invoice: Invoice }) {
   const foreign = invoice.currency && invoice.currency !== "ARS" && invoice.total_original !== null;
@@ -51,7 +100,7 @@ function EmptyState() {
       <FileText className="size-6 text-muted-foreground" aria-hidden="true" />
       <div>
         <p className="font-medium">Todavía no hay facturas</p>
-        <p className="text-sm text-muted-foreground">Subí el PDF de tu primera factura para empezar.</p>
+        <p className="text-sm text-muted-foreground">Subí el PDF de una factura que ya hiciste, o emití una desde acá.</p>
       </div>
       <UploadInvoiceButton />
     </div>
@@ -79,7 +128,7 @@ function InvoiceList({ invoices }: { invoices: Invoice[] }) {
               <div>
                 <TotalCell invoice={invoice} />
               </div>
-              <InvoiceStatus status={invoice.status} locked={invoice.locked_at !== null} />
+              {invoiceStatus(invoice)}
             </div>
           </Link>
         </li>
@@ -121,9 +170,7 @@ function InvoiceTable({ invoices }: { invoices: Invoice[] }) {
               </TableCell>
               <TableCell className="max-w-64 truncate">{invoice.client_name || "—"}</TableCell>
               <TableCell className="tabular-nums">{invoice.issue_date ? formatDate(invoice.issue_date) : "—"}</TableCell>
-              <TableCell>
-                <InvoiceStatus status={invoice.status} locked={invoice.locked_at !== null} />
-              </TableCell>
+              <TableCell>{invoiceStatus(invoice)}</TableCell>
               <TableCell className="pr-4 text-right">
                 <TotalCell invoice={invoice} />
               </TableCell>
@@ -139,6 +186,7 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [openIssuances, setOpenIssuances] = useState<Issuance[]>([]);
 
   const applyInvoices = (result: LoadResult<InvoiceListResponse | null>) => {
     setInvoices(result.data?.invoices ?? []);
@@ -156,25 +204,39 @@ export default function InvoicesPage() {
   useEffect(() => {
     // State is applied in the promise callback, not in the effect body
     requestInvoices().then(applyInvoices);
+    requestOpenIssuances().then(setOpenIssuances);
   }, []);
 
   return (
     <Page>
       <PageHeader
         title="Facturas"
-        description="Las facturas que subiste. Bloqueá cada una cuando sus datos estén completos: solo las bloqueadas suman."
-        actions={
+        description={
           <>
-            <Button variant="outline" asChild>
-              <Link href="/invoices/templates">
-                <FileStack aria-hidden="true" />
+            <p>Las facturas que subiste o emitiste. Solo las bloqueadas suman.</p>
+            <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+              <Link href="/invoices/templates" className={LINK}>
                 Plantillas
               </Link>
+              <Link href="/invoices/issuances" className={LINK}>
+                Emisiones
+              </Link>
+            </p>
+          </>
+        }
+        actions={
+          <>
+            {invoices.length > 0 && <UploadInvoiceButton variant="outline" />}
+            <Button asChild>
+              <Link href="/invoices/issue">
+                <Send aria-hidden="true" />
+                Emitir factura
+              </Link>
             </Button>
-            {invoices.length > 0 && <UploadInvoiceButton />}
           </>
         }
       />
+      <OpenIssuancesBanner issuances={openIssuances} />
       {loading ? (
         <div className="space-y-2" aria-busy="true" aria-label="Cargando facturas">
           {Array.from({ length: 5 }, (_, i) => (

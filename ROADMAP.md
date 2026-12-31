@@ -399,17 +399,25 @@ Decided 2026-12-20, after checking the manuals (WSFEXv1 3.1.1, WSFEv1 4.8, QR sp
 - [x] PDF generation (reportlab, deterministic) with the ARCA QR code (`https://www.arca.gob.ar/fe/qr/`), "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL" in homologación, English for E in English
 - [x] Issued invoice created already locked (`status = ISSUED`, `arca_environment`); FX snapshot = rate declared to ARCA (`fx_source = "ARCA"`); a failed PDF keeps the CAE and `/complete` finishes it
 - [x] The code refuses PRODUCCION (`services/arca/environment.py`, tested on issue, preview, resolve and both senders); issuances and the invoice's environment in the backup and `copy_data`
-- [ ] Verify in PR 3's live run: `Cuit_pais_cliente = 0` accepted for a client abroad with only a tax ID; homologación lists no puntos de venta for web services (E 4, C 3 untested)
+- [x] Verify in PR 3's live run: `Cuit_pais_cliente = 0` accepted for a client abroad with only a tax ID; homologación lists no puntos de venta for web services (verified from local, 2026-12-31: E 00004-00000001 and C 00003-00000001 authorized. The first E was rejected with 1550: `Permiso_existente` must be sent, empty, for services; fixed in `wsfex.py`)
 
 ### Step 3: issue flow
-- [ ] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF; unknown-result screen with "Consultar a ARCA"
-- [ ] Issue one E (punto de venta 4) and one C (punto de venta 3) from local and from a preview
+- [x] Issue flow: pick template → prefilled form → preview → confirm → CAE + PDF; unknown-result screen with "Consultar a ARCA"
+- [x] The preview says what is left: pesos before K and before the projected category moves up (`left_to_k`, `category_left`)
+- [x] The confirmation says when the invoice moves the projected category (information only, no acknowledgement)
+- [x] The preview draws the category ladder: the recategorization total on the table from A to K, without and with the invoice (`check.ladder`)
+- [x] Fields and outline buttons no longer turn grey on a computer in dark mode (the app has one light theme; `dark:` styles need a `.dark` class)
+- [x] Emisiones (every issuance, unresolved first), conflict screen (sent vs found, dismiss with a note), "Completar" for a missing PDF, banner in Facturas while one is unresolved
+- [x] Issued invoices: "Emitida" + "Prueba" badges, CAE, due date, punto de venta and a link to the issuance (`point_of_sale`, `arca_environment`, `issuance` in the invoice API)
+- [x] PDF redesigned (same fields and legends, IBM Plex Sans embedded, still deterministic)
+- [x] Issue one E (punto de venta 4) and one C (punto de venta 3) from local and from a preview (2026-12-31, all in homologación: local E 00004-00000001 and C 00003-00000001, preview E 00004-00000002 and C 00003-00000002; the four read back from ARCA equal to what was sent)
+- [x] Production refuses to issue: `POST /api/issuance/preview` and `POST /api/issuance` answer 503 "Falta un certificado de ARCA válido en este servidor." (checked 2026-12-31; Production has no ARCA variables until Phase 9)
 
 ### Step 8.5: credit notes (after Phase 8, before Phase 9)
 - [ ] Decide `DATA_MODEL.md` §7 question 5 (how a cancelled sale counts), then nota de crédito E and C
 
 ### Definition of done
-- [ ] E and C invoices issued in homologación, with PDF, QR and full request log
+- [x] E and C invoices issued in homologación, with PDF, QR and full request log (Token and Sign redacted in every local log row; the preview database was not inspected)
 
 ---
 

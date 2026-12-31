@@ -86,6 +86,9 @@ class Invoice(Base):
         secondary="invoice_tag",  # Join table
         back_populates="invoices"
     )
+    # The ARCA issuance this invoice was made from (arca_issuance.invoice_id is
+    # unique); None for uploaded invoices. Read-only: the issuance owns the link.
+    issuance = relationship("ArcaIssuance", uselist=False, viewonly=True)
 
     __table_args__ = (
         CheckConstraint(

@@ -1,6 +1,7 @@
 """
-The PDF of an invoice Tevildo issued through ARCA, in the shape of ARCA's own
-(letter box with the type code, issuer, client, item, totals, CAE and QR).
+The PDF of an invoice Tevildo issued through ARCA: what ARCA's own shows, in the
+same places (letter box with the type code, issuer, client, item, totals, CAE
+and QR), set as grey labels over their values with rules between the blocks.
 
 Deterministic: the same document always gives the same bytes (reportlab's
 invariant mode), so the PDF can be rebuilt from what was stored.
@@ -16,13 +17,17 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 
 from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
-from reportlab.lib.colors import Color, black
+from reportlab.lib.colors import Color
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
 QR_URL = "https://www.arca.gob.ar/fe/qr/"
@@ -34,13 +39,37 @@ ENGLISH = 2  # Idioma_cbte
 TEST_LEGEND = "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL"
 ISSUER_IVA_CONDITION = "Responsable Monotributo"
 
+# IBM Plex Sans (SIL Open Font License, fonts/LICENSE.txt), embedded as subsets:
+# the typeface of the app. reportlab subsets it the same way every time, so the
+# PDF stays deterministic.
+_FONT_DIR = Path(__file__).parent / "fonts"
+REGULAR, SEMIBOLD = "IBMPlexSans", "IBMPlexSans-SemiBold"
+pdfmetrics.registerFont(TTFont(REGULAR, str(_FONT_DIR / "IBMPlexSans-Regular.ttf")))
+pdfmetrics.registerFont(TTFont(SEMIBOLD, str(_FONT_DIR / "IBMPlexSans-SemiBold.ttf")))
+
+# Layout, in points
 PAGE_WIDTH, PAGE_HEIGHT = A4
-MARGIN = 36
+MARGIN = 42
 CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN
-LINE = 13
+LABEL_SIZE, TEXT_SIZE = 9, 10
+LEADING = 1.3  # line height of wrapped text, per point of size
+LABEL_GAP = 3  # between a label and the value under it
+PAIR_STEP = 18  # from the baseline of a value to the next label under it
+ROW_STEP = 14  # between rows of "label  value"
+COLUMN_GAP = 12  # between the label column and its values
+RULE, HAIRLINE = 1.1, 0.6  # line widths: the main divisions, the lighter ones
+TEST_BAND = 18
+LETTER_BOX = 46
+CLIENT_SPLIT = 300  # where the second column of the client block starts
+DESCRIPTION_WIDTH = 260
+TOTALS_WIDTH = 200
 QR_SIZE = 96
-GREY = Color(0.45, 0.45, 0.45)
-WATERMARK = Color(0.8, 0.1, 0.1, alpha=0.18)
+
+INK = Color(0.07, 0.07, 0.07)
+GREY = Color(0.37, 0.37, 0.37)
+RULE_GREY = Color(0.6, 0.6, 0.6)
+RED = Color(0.7, 0.1, 0.1)
+WATERMARK = Color(0.8, 0.1, 0.1, alpha=0.1)
 
 _SPANISH = {
     "invoice": "FACTURA", "code": "COD.", "point_of_sale": "Punto de venta", "number": "Comp. Nro",
@@ -145,28 +174,216 @@ def day(value: date) -> str:
 
 
 class _Page:
-    """A cursor over one A4 page."""
+    """Drawing helpers over one A4 page. Every y is a text baseline."""
 
     def __init__(self, canvas: Canvas) -> None:
         self.c = canvas
 
-    def text(self, x: float, y: float, value: str, size: float = 9, bold: bool = False, color=black) -> None:
+    def text(self, x: float, y: float, value: str, size: float = TEXT_SIZE, font: str = REGULAR, color=INK) -> None:
         self.c.setFillColor(color)
-        self.c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
+        self.c.setFont(font, size)
         self.c.drawString(x, y, value)
 
-    def right(self, x: float, y: float, value: str, size: float = 9, bold: bool = False) -> None:
-        self.c.setFillColor(black)
-        self.c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
+    def right(self, x: float, y: float, value: str, size: float = TEXT_SIZE, font: str = REGULAR, color=INK) -> None:
+        self.c.setFillColor(color)
+        self.c.setFont(font, size)
         self.c.drawRightString(x, y, value)
 
-    def field(self, x: float, y: float, label: str, value: str, width: float) -> float:
-        """'Label: value', wrapped to `width`; returns the y below it."""
-        lines = simpleSplit(f"{label}: {value}", "Helvetica", 9, width)
-        for line in lines:
-            self.text(x, y, line)
-            y -= LINE
-        return y
+    def rule(self, x0: float, x1: float, y: float, width: float = HAIRLINE, color=RULE_GREY) -> None:
+        self.c.setStrokeColor(color)
+        self.c.setLineWidth(width)
+        self.c.line(x0, y, x1, y)
+
+    def lines(
+        self, x: float, y: float, value: str, width: float, size: float = TEXT_SIZE, font: str = REGULAR, color=INK,
+    ) -> float:
+        """`value` wrapped to `width`; returns the last baseline used."""
+        leading = size * LEADING
+        for index, line in enumerate(simpleSplit(value, font, size, width) or [""]):
+            self.text(x, y - index * leading, line, size, font, color)
+        return y - index * leading
+
+    def pair(
+        self, x: float, y: float, label: str, value: str, width: float, size: float = TEXT_SIZE, font: str = REGULAR,
+    ) -> float:
+        """A grey label with its value under it; returns the value's last baseline."""
+        self.text(x, y, label, LABEL_SIZE, color=GREY)
+        return self.lines(x, y - size - LABEL_GAP, value, width, size, font)
+
+    def rows(self, x: float, y: float, rows: list[tuple[str, str]], width: float) -> float:
+        """Grey labels in a column with their values beside them; returns the last baseline used."""
+        value_x = x + max(stringWidth(label, REGULAR, TEXT_SIZE) for label, _ in rows) + COLUMN_GAP
+        for label, value in rows:
+            self.text(x, y, label, color=GREY)
+            y = self.lines(value_x, y, value, x + width - value_x) - ROW_STEP
+        return y + ROW_STEP
+
+
+def _test_marks(canvas: Canvas, page: _Page, top: float) -> float:
+    """The legend band and the diagonal watermark of a test invoice; returns the top below the band."""
+    canvas.setStrokeColor(RED)
+    canvas.setLineWidth(HAIRLINE)
+    canvas.rect(MARGIN, top - TEST_BAND, CONTENT_WIDTH, TEST_BAND)
+    canvas.setFillColor(RED)
+    canvas.setFont(SEMIBOLD, LABEL_SIZE)
+    canvas.drawCentredString(PAGE_WIDTH / 2, top - TEST_BAND + 5.5, TEST_LEGEND)
+    canvas.saveState()
+    canvas.setFillColor(WATERMARK)
+    canvas.setFont(SEMIBOLD, 40)
+    canvas.translate(PAGE_WIDTH / 2, PAGE_HEIGHT / 2)
+    canvas.rotate(35)
+    canvas.drawCentredString(0, 0, "SIN VALIDEZ FISCAL")
+    canvas.restoreState()
+    return top - TEST_BAND - 18
+
+
+def _header(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float) -> float:
+    """Issuer on the left, the letter box in the middle, the invoice's data on the right; returns the rule below."""
+    middle = PAGE_WIDTH / 2
+    side_width = middle - LETTER_BOX / 2 - 20 - MARGIN
+
+    y = top - LABEL_SIZE
+    page.text(MARGIN, y, words["name"], LABEL_SIZE, color=GREY)
+    y = page.lines(MARGIN, y - 18, doc.issuer_name, side_width, 16, SEMIBOLD)
+    y = page.pair(MARGIN, y - PAIR_STEP, words["address"], doc.issuer_address, side_width)
+    left_bottom = page.pair(MARGIN, y - PAIR_STEP, words["iva"], ISSUER_IVA_CONDITION, side_width)
+
+    x = middle + LETTER_BOX / 2 + 20
+    page.text(x, top - 13, words["invoice"], 16, SEMIBOLD)
+    y = top - 33
+    point_of_sale, number = f"{doc.point_of_sale:05d}", f"{doc.number:08d}"
+    page.pair(x, y, words["point_of_sale"], point_of_sale, side_width, 12, SEMIBOLD)
+    number_x = x + stringWidth(words["point_of_sale"], REGULAR, LABEL_SIZE) + 24
+    page.pair(number_x, y, words["number"], number, side_width, 12, SEMIBOLD)
+    right_bottom = page.rows(x, y - 36, [
+        (words["issue_date"], day(doc.issue_date)),
+        (words["cuit"], doc.issuer_cuit),
+        (words["gross_income"], doc.gross_income_id),
+        (words["activity_start"], day(doc.activity_start)),
+    ], side_width)
+
+    bottom = min(left_bottom, right_bottom) - 13
+    canvas.setStrokeColor(INK)
+    canvas.setLineWidth(RULE)
+    canvas.rect(middle - LETTER_BOX / 2, top - LETTER_BOX, LETTER_BOX, LETTER_BOX)
+    canvas.line(middle, top - LETTER_BOX, middle, bottom)
+    canvas.setFillColor(INK)
+    canvas.setFont(SEMIBOLD, 26)
+    canvas.drawCentredString(middle, top - 27, doc.invoice_type)
+    canvas.setFont(REGULAR, 8)
+    canvas.drawCentredString(middle, top - 40, f"{words['code']} {INVOICE_CODES[doc.invoice_type]:03d}")
+    page.rule(MARGIN, PAGE_WIDTH - MARGIN, bottom, RULE, INK)
+    return bottom
+
+
+def _period(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float) -> float:
+    """Service period and payment due date, side by side; returns the rule below."""
+    x, y = MARGIN, top - 17
+    for label, value in (
+        (words["period_from"], day(doc.service_from)),
+        (words["period_to"], day(doc.service_to)),
+        (words["payment_due"], day(doc.payment_due)),
+    ):
+        page.pair(x, y, label, value, CONTENT_WIDTH)
+        x += max(stringWidth(label, REGULAR, LABEL_SIZE), stringWidth(value, REGULAR, TEXT_SIZE)) + 32
+    bottom = y - TEXT_SIZE - LABEL_GAP - 11
+    page.rule(MARGIN, PAGE_WIDTH - MARGIN, bottom)
+    return bottom
+
+
+def _client(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float) -> float:
+    """Who the invoice is for; returns the rule below."""
+    y = top - 17
+    left_width = CLIENT_SPLIT - 24
+    left_bottom = page.pair(MARGIN, y, words["client"], doc.client_name, left_width, 13, SEMIBOLD)
+    if doc.client_address:
+        left_bottom = page.pair(
+            MARGIN, left_bottom - PAIR_STEP, words["client_address"], doc.client_address, left_width,
+        )
+    rows = [
+        (label, value) for label, value in (
+            (doc.client_id_label, doc.client_id),
+            (words["iva"], doc.client_iva_condition),
+            (words["country"], doc.client_country),
+            (words["payment"], doc.payment_method),
+        ) if value
+    ]
+    right_bottom = page.rows(MARGIN + CLIENT_SPLIT, y, rows, CONTENT_WIDTH - CLIENT_SPLIT) if rows else y
+    bottom = min(left_bottom, right_bottom) - 13
+    page.rule(MARGIN, PAGE_WIDTH - MARGIN, bottom)
+    return bottom
+
+
+def _item(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float) -> float:
+    """The one line of the invoice; returns the rule below."""
+    right_edge = PAGE_WIDTH - MARGIN
+    quantity_x, unit_x, price_x = MARGIN + 310, MARGIN + 372, MARGIN + 440
+    y = top - 24
+    page.text(MARGIN, y, words["description"], LABEL_SIZE, color=GREY)
+    for x, label in (
+        (quantity_x, words["quantity"]), (unit_x, words["unit"]), (price_x, words["unit_price"]),
+        (right_edge, words["subtotal"]),
+    ):
+        page.right(x, y, label, LABEL_SIZE, color=GREY)
+    page.rule(MARGIN, right_edge, y - 6, RULE, INK)
+
+    y -= 21
+    page.right(quantity_x, y, "1,00")
+    page.right(unit_x, y, words["units"])
+    page.right(price_x, y, money(doc.total))
+    page.right(right_edge, y, money(doc.total))
+    bottom = page.lines(MARGIN, y, doc.description, DESCRIPTION_WIDTH) - 9
+    page.rule(MARGIN, right_edge, bottom)
+    return bottom
+
+
+def _totals(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float) -> float:
+    """The total on the right; for a foreign currency, its rate and the amount in pesos on the left."""
+    right_edge = PAGE_WIDTH - MARGIN
+    x = right_edge - TOTALS_WIDTH
+    symbol = "USD" if doc.currency == "USD" else "$"
+    y = top - 19
+    page.text(x, y, words["subtotal"], color=GREY)
+    page.right(right_edge, y, f"{symbol} {money(doc.total)}")
+    page.rule(x, right_edge, y - 8, RULE, INK)
+    page.text(x, y - 27, words["total"], font=SEMIBOLD)
+    page.right(right_edge, y - 27, f"{symbol} {money(doc.total)}", 16, SEMIBOLD)
+    bottom = y - 27
+    if doc.currency != "ARS":
+        width = x - MARGIN - 28
+        left = page.rows(MARGIN, y, [
+            (words["currency"], "USD – Dólar estadounidense"), (words["rate"], rate_text(doc.rate)),
+        ], width)
+        left = page.lines(MARGIN, left - 17, words["same_currency"], width)
+        left = page.lines(
+            MARGIN, left - 16,
+            "El total de este comprobante expresado en moneda de curso legal – Pesos argentinos – considerándose "
+            f"un tipo de cambio consignado de {rate_text(doc.rate)} asciende a: $ {money(doc.total_ars)}",
+            width, LABEL_SIZE, color=GREY,
+        )
+        bottom = min(bottom, left)
+    if doc.notes:
+        bottom = page.pair(MARGIN, bottom - 26, words["notes"], doc.notes, CONTENT_WIDTH)
+    return bottom
+
+
+def _footer(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, str]) -> None:
+    """ARCA's authorization, at the foot of the page: the QR, the CAE and its due date."""
+    right_edge = PAGE_WIDTH - MARGIN
+    page.rule(MARGIN, right_edge, MARGIN + QR_SIZE + 12, RULE, INK)
+    widget = QrCodeWidget(qr_url(doc))
+    x0, y0, x1, y1 = widget.getBounds()
+    drawing = Drawing(QR_SIZE, QR_SIZE, transform=[QR_SIZE / (x1 - x0), 0, 0, QR_SIZE / (y1 - y0), 0, 0])
+    drawing.add(widget)
+    renderPDF.draw(drawing, canvas, MARGIN, MARGIN)
+
+    x = MARGIN + QR_SIZE + 14
+    page.text(x, MARGIN + 54, words["authorized"], 11, SEMIBOLD)
+    page.text(x, MARGIN + 40, "ARCA", color=GREY)
+    page.right(right_edge, MARGIN + 76, words["cae"], LABEL_SIZE, color=GREY)
+    page.right(right_edge, MARGIN + 60, doc.cae, 13, SEMIBOLD)
+    page.right(right_edge, MARGIN + 38, words["cae_due"], LABEL_SIZE, color=GREY)
+    page.right(right_edge, MARGIN + 25, day(doc.cae_due_date))
 
 
 def render_invoice(doc: InvoiceDocument) -> bytes:
@@ -175,130 +392,16 @@ def render_invoice(doc: InvoiceDocument) -> bytes:
     canvas = Canvas(buffer, pagesize=A4, invariant=1, pageCompression=1)
     canvas.setTitle(f"Factura {doc.invoice_type} {doc.point_of_sale:05d}-{doc.number:08d}")
     page = _Page(canvas)
+
     top = PAGE_HEIGHT - MARGIN
-
     if doc.is_test:
-        page.text(MARGIN, top, TEST_LEGEND, size=11, bold=True, color=Color(0.7, 0.1, 0.1))
-        canvas.saveState()
-        canvas.setFillColor(WATERMARK)
-        canvas.setFont("Helvetica-Bold", 40)
-        canvas.translate(PAGE_WIDTH / 2, PAGE_HEIGHT / 2)
-        canvas.rotate(35)
-        canvas.drawCentredString(0, 0, "SIN VALIDEZ FISCAL")
-        canvas.restoreState()
-        top -= 2 * LINE
-
-    # Header: issuer on the left, letter box in the middle, invoice data on the right
-    header_height = 120
-    canvas.rect(MARGIN, top - header_height, CONTENT_WIDTH, header_height)
-    middle = PAGE_WIDTH / 2
-    canvas.line(middle, top - header_height, middle, top - 44)
-    canvas.rect(middle - 22, top - 44, 44, 44)
-    page.text(middle - 9, top - 28, doc.invoice_type, size=24, bold=True)
-    page.text(middle - 17, top - 40, f"{words['code']} {INVOICE_CODES[doc.invoice_type]:03d}", size=7)
-
-    left_width = middle - MARGIN - 34
-    page.text(MARGIN + 8, top - 22, doc.issuer_name, size=13, bold=True)
-    y = page.field(MARGIN + 8, top - 44, words["name"], doc.issuer_name, left_width)
-    y = page.field(MARGIN + 8, y, words["address"], doc.issuer_address, left_width)
-    page.field(MARGIN + 8, y, words["iva"], ISSUER_IVA_CONDITION, left_width)
-
-    x = middle + 30
-    page.text(x, top - 22, words["invoice"], size=15, bold=True)
-    y = top - 42
-    for label, value in (
-        (words["point_of_sale"], f"{doc.point_of_sale:05d}"),
-        (words["number"], f"{doc.number:08d}"),
-        (words["issue_date"], day(doc.issue_date)),
-        (words["cuit"], doc.issuer_cuit),
-        (words["gross_income"], doc.gross_income_id),
-        (words["activity_start"], day(doc.activity_start)),
-    ):
-        page.text(x, y, f"{label}: {value}")
-        y -= LINE
-
-    # Service period and payment due date
-    y = top - header_height - 18
-    page.text(
-        MARGIN, y,
-        f"{words['period_from']}: {day(doc.service_from)}   {words['period_to']}: {day(doc.service_to)}   "
-        f"{words['payment_due']}: {day(doc.payment_due)}",
-    )
-
-    # Client
-    y -= 10
-    client_top = y
-    y -= LINE + 2
-    rows = []
-    if doc.client_id:
-        rows.append((doc.client_id_label, doc.client_id))
-    rows.append((words["client"], doc.client_name))
-    if doc.client_iva_condition:
-        rows.append((words["iva"], doc.client_iva_condition))
-    if doc.client_address:
-        rows.append((words["client_address"], doc.client_address))
-    if doc.client_country:
-        rows.append((words["country"], doc.client_country))
-    if doc.payment_method:
-        rows.append((words["payment"], doc.payment_method))
-    for label, value in rows:
-        y = page.field(MARGIN + 8, y, label, value, CONTENT_WIDTH - 16)
-    canvas.rect(MARGIN, y + 4, CONTENT_WIDTH, client_top - y - 4)
-
-    # The item
-    y -= 22
-    columns = (
-        (MARGIN + 4, words["description"]), (MARGIN + 300, words["quantity"]), (MARGIN + 356, words["unit"]),
-        (MARGIN + 420, words["unit_price"]), (MARGIN + 480, words["subtotal"]),
-    )
-    canvas.setFillColor(Color(0.92, 0.92, 0.92))
-    canvas.rect(MARGIN, y - 4, CONTENT_WIDTH, LINE + 4, stroke=0, fill=1)
-    for column_x, label in columns:
-        page.text(column_x, y, label, size=8, bold=True)
-    y -= LINE + 4
-    description_lines = simpleSplit(doc.description, "Helvetica", 9, 290)
-    page.text(MARGIN + 300, y, "1,00")
-    page.text(MARGIN + 356, y, words["units"])
-    page.right(MARGIN + 470, y, money(doc.total))
-    page.right(PAGE_WIDTH - MARGIN - 4, y, money(doc.total))
-    for line in description_lines:
-        page.text(MARGIN + 4, y, line)
-        y -= LINE
-
-    # Totals
-    y -= 16
-    symbol = "USD" if doc.currency == "USD" else "$"
-    page.right(PAGE_WIDTH - MARGIN - 4, y, f"{words['subtotal']}: {symbol} {money(doc.total)}")
-    y -= LINE + 2
-    page.right(PAGE_WIDTH - MARGIN - 4, y, f"{words['total']}: {symbol} {money(doc.total)}", size=11, bold=True)
-    if doc.currency != "ARS":
-        y -= LINE + 6
-        page.text(MARGIN, y, f"{words['currency']}: USD – Dólar estadounidense   {words['rate']}: {rate_text(doc.rate)}")
-        y -= LINE
-        page.text(MARGIN, y, words["same_currency"])
-        y -= LINE
-        for line in simpleSplit(
-            "El total de este comprobante expresado en moneda de curso legal – Pesos argentinos – considerándose "
-            f"un tipo de cambio consignado de {rate_text(doc.rate)} asciende a: $ {money(doc.total_ars)}",
-            "Helvetica", 9, CONTENT_WIDTH,
-        ):
-            page.text(MARGIN, y, line)
-            y -= LINE
-    if doc.notes:
-        y -= 6
-        y = page.field(MARGIN, y, words["notes"], doc.notes, CONTENT_WIDTH)
-
-    # Footer: the QR, the CAE and its due date
-    footer = MARGIN + QR_SIZE
-    widget = QrCodeWidget(qr_url(doc))
-    x0, y0, x1, y1 = widget.getBounds()
-    drawing = Drawing(QR_SIZE, QR_SIZE, transform=[QR_SIZE / (x1 - x0), 0, 0, QR_SIZE / (y1 - y0), 0, 0])
-    drawing.add(widget)
-    renderPDF.draw(drawing, canvas, MARGIN, MARGIN)
-    page.right(PAGE_WIDTH - MARGIN, footer - 20, f"{words['cae']}: {doc.cae}", size=10, bold=True)
-    page.right(PAGE_WIDTH - MARGIN, footer - 36, f"{words['cae_due']}: {day(doc.cae_due_date)}")
-    page.text(MARGIN + QR_SIZE + 12, footer - 20, words["authorized"], size=10, bold=True)
-    page.text(MARGIN + QR_SIZE + 12, footer - 36, "ARCA", color=GREY)
+        top = _test_marks(canvas, page, top)
+    top = _header(canvas, page, doc, words, top)
+    top = _period(page, doc, words, top)
+    top = _client(page, doc, words, top)
+    top = _item(page, doc, words, top)
+    _totals(page, doc, words, top)
+    _footer(canvas, page, doc, words)
 
     canvas.showPage()
     canvas.save()
