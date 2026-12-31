@@ -1,5 +1,6 @@
 """
-What issuing an invoice would do to the Monotributo figures (the issue preview).
+What issuing an invoice would do to the Monotributo figures (the issue preview),
+and what cancelling one with a credit note would (check_cancellation, below).
 
 The candidate invoice is added as if it were locked, and so is every pending
 invoice that has an ARS amount: the projection is pessimistic, like the
@@ -12,7 +13,12 @@ windows (services/windows.py). Two questions:
   before and after, and where does its total sit on the category table (the
   ladder)? Information only.
 
-Pure on top of build_status(); load_issue_check() reads what it needs.
+Cancelling: the credit note is added as if it were locked, and the same
+figures are compared. They only go down, and only in the windows that hold
+both the invoice and its credit note (services/windows.py, window_totals).
+
+Pure on top of build_status(); load_issue_check() and
+load_cancellation_check() read what they need.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -34,10 +40,11 @@ from app.services.monotributo_status import (
     percent,
     table_at,
 )
-from app.models.invoice import INVOICE
+from app.models.invoice import CREDIT_NOTE, INVOICE
 from app.services.windows import exclusion_window, is_credit_note, window_totals
 
 CANDIDATE_LABEL = "(esta factura)"
+CREDIT_NOTE_LABEL = "(esta nota de crédito)"
 CANDIDATE_ID = "candidate"  # no stored invoice has it: ids are UUIDs
 CENTS = Decimal("0.01")
 
@@ -112,7 +119,32 @@ def check_issue(
         id=CANDIDATE_ID, issue_date=issue_date.isoformat(), total_ars=total_ars, invoice_number=CANDIDATE_LABEL,
         document_kind=INVOICE, cancels_invoice_id=None, locked_at=now,
     )
-    after = [*before, candidate]
+    return _compare(today, profile, before, [*before, candidate], tables, judged_on={issue_date, today})
+
+
+def check_cancellation(
+    today: date,
+    profile: Profile,
+    invoices: list[InvoiceRecord],
+    tables: list[CategoryTable],
+    invoice_id: str,
+    issue_date: date,
+    total_ars: Decimal,
+    now: datetime,
+) -> IssueCheck:
+    """The same figures, without and with a locked credit note for `invoice_id` dated `issue_date`."""
+    before = _pessimistic(invoices, now)
+    credit_note = SimpleNamespace(
+        id=CANDIDATE_ID, issue_date=issue_date.isoformat(), total_ars=total_ars, invoice_number=CREDIT_NOTE_LABEL,
+        document_kind=CREDIT_NOTE, cancels_invoice_id=invoice_id, locked_at=now,
+    )
+    return _compare(today, profile, before, [*before, credit_note], tables, judged_on={today})
+
+
+def _compare(
+    today: date, profile: Profile, before: list, after: list, tables: list[CategoryTable], judged_on: set[date],
+) -> IssueCheck:
+    """The figures of `before` and `after`; passing K is judged on each day of `judged_on`."""
     status_before = build_status(today, profile, before, tables)
     status_after = build_status(today, profile, after, tables)
     table = table_at(tables, today)
@@ -142,7 +174,7 @@ def check_issue(
         percent_before=percent(total_before, table.limit_k) if table else None,
         percent_after=percent(total_after, table.limit_k) if table else None,
         level_after=exclusion_level(percent(total_after, table.limit_k)) if table else None,
-        exceeds_k=any(_passes_k(after, tables, on) for on in {issue_date, today}),
+        exceeds_k=any(_passes_k(after, tables, on) for on in judged_on),
         category_before=projected(status_before),
         category_after=projected(status_after),
         left_to_k=(table.limit_k - total_after).quantize(CENTS, ROUND_FLOOR) if table else None,
@@ -155,4 +187,14 @@ def load_issue_check(db: Session, today: date, issue_date: date, total_ars: Deci
     profile = load_profile(db)
     return check_issue(
         today, profile, load_invoices(db), load_tables(db, profile.income_type), issue_date, total_ars, now
+    )
+
+
+def load_cancellation_check(
+    db: Session, today: date, invoice_id: str, issue_date: date, total_ars: Decimal, now: datetime,
+) -> IssueCheck:
+    profile = load_profile(db)
+    return check_cancellation(
+        today, profile, load_invoices(db), load_tables(db, profile.income_type), invoice_id, issue_date, total_ars,
+        now,
     )

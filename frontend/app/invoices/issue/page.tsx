@@ -3,7 +3,7 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, FileStack, Loader2, Plus, TriangleAlert } from "lucide-react";
+import { ChevronLeft, FileStack, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ErrorAlert } from "@/components/error-alert";
-import { InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
+import { Blockers, FieldHint, InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
 import { Page, PageHeader, Panel } from "@/components/page";
 import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { argentinaToday, formatArs, formatDate, formatInCurrency, formatRate } from "@/lib/format";
@@ -90,54 +90,6 @@ function NoTemplates() {
           Nueva plantilla
         </Link>
       </Button>
-    </div>
-  );
-}
-
-function FieldHint({ id, error, children }: { id: string; error?: string; children?: React.ReactNode }) {
-  if (error) {
-    return (
-      <p id={id} className="text-[13px] text-destructive">
-        {error}
-      </p>
-    );
-  }
-  return children ? (
-    <p id={id} className="text-[13px] text-muted-foreground">
-      {children}
-    </p>
-  ) : null;
-}
-
-/** What stops this invoice from being issued, with where to fix it. */
-function Blockers({ preview }: { preview: IssuePreview }) {
-  if (preview.missing_issuer_fields.length === 0 && !preview.blocked_by) return null;
-  return (
-    <div
-      role="status"
-      className="flex items-start gap-3 rounded-md border border-status-warning/30 bg-status-warning-tint px-4 py-3 text-sm text-status-warning"
-    >
-      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <div className="space-y-2">
-        {preview.missing_issuer_fields.length > 0 && (
-          <p>
-            Faltan datos tuyos que la factura tiene que mostrar: {preview.missing_issuer_fields.join(", ")}.{" "}
-            <Link href="/settings" className="font-medium underline underline-offset-4">
-              Completalos en Ajustes
-            </Link>
-            .
-          </p>
-        )}
-        {preview.blocked_by && (
-          <p>
-            Hay una emisión sin resolver en este punto de venta. Hasta resolverla no se puede emitir otra factura{" "}
-            {preview.invoice_type} ahí.{" "}
-            <Link href={`/invoices/issuances/${preview.blocked_by}`} className="font-medium underline underline-offset-4">
-              Ver la emisión
-            </Link>
-          </p>
-        )}
-      </div>
     </div>
   );
 }

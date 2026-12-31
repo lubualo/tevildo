@@ -430,9 +430,11 @@ Decided 2026-12-31: full cancellations only (a wrong invoice is cancelled whole 
 - [ ] Upload invoice `00002-00000003` and its credit note `00002-00000001` in production (the user, after the deploy)
 
 **PR 2: issue credit notes through ARCA (homologación)**
-- [ ] Nota de crédito E (type 21) and C (type 13) from an invoice Tevildo issued: `arca_issuance.document_kind`, its own number sequence, one credit note per invoice
-- [ ] "Anular con nota de crédito": preview, confirmation, result; PDF with the cancelled invoice's number and ARCA's QR
-- [ ] Test run: cancel the four test invoices of 2026-12-31, one at a time
+Checked against the manuals (WSFEXv1 3.1.0, WSFEv1 4.8) on 2026-12-31. The credit note copies what was sent for the invoice, so only its date is chosen. E carries the invoice's own rate (2053) and names it in `Cmps_asoc` with the issuer's CUIT (2031); no `CanMisMonExt` (1605), `Fecha_pago` (1673) or `Forma_pago` (decided: left out; 1620 makes it mandatory only for type 19). C names it in `CbtesAsoc` (10197, 10040) and its `FchVtoPago` is its own date (10049, 10036). An invoice whose read-back differs from ARCA can still be cancelled, with a warning (decided).
+- [x] Nota de crédito E (type 21) and C (type 13) from an invoice Tevildo issued (`services/arca/credit_note.py`): `arca_issuance.document_kind` and `cancels_issuance_id` (additive migration), its own number sequence (the uniqueness indexes include the kind), one live credit note per invoice (partial unique index); same protocol as an invoice (`record_and_send`), PRODUCCION refused at every step
+- [x] "Anular con nota de crédito" from the invoice or its issuance (`/invoices/issuances/[id]/cancel`): preview (the credit note as a comprobante, the Monotributo totals without the invoice), confirmation, result; PDF with the cancelled invoice's number and ARCA's QR; the credit note is saved as a locked `invoice` row, so "Anulada", totals and exports need no new rule
+- [x] Tests: requests against the manuals, the protocol with ARCA faked, refusals, sequences, the PDF (`tests/test_credit_note_issuance.py`); e2e for the flow at 360 px (`e2e/credit-note-issuance.spec.ts`)
+- [ ] Test run: cancel the four test invoices of 2026-12-31, one at a time. Done from local (2026-12-31, homologación): Nota de crédito E 00004-00000001 (request Id 4) and C 00003-00000001, both authorized without observations and read back equal to what was sent; the local rolling total went to 0 with two invoices "Anulada". Left: the two invoices of the preview database (E 00004-00000002, C 00003-00000002), from the preview deployment once this is pushed
 
 ### Definition of done
 - [x] E and C invoices issued in homologación, with PDF, QR and full request log (Token and Sign redacted in every local log row; the preview database was not inspected)

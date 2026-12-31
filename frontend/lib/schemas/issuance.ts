@@ -66,6 +66,53 @@ export const issuePreviewSchema = z.object({
 
 export const issuanceStateSchema = z.enum(["pending", "authorized", "rejected", "unknown", "not_issued", "conflict"]);
 
+export const documentKindSchema = z.enum(["invoice", "credit_note"]);
+
+/** The invoice a credit note cancels. */
+export const cancelledInvoiceSchema = z.object({
+  issuance_id: z.string(),
+  /** Null only while that invoice's own PDF is missing. */
+  invoice_id: z.string().nullable(),
+  number_text: z.string(),
+  issue_date: z.string(),
+});
+
+/** The credit note as it would be issued: the invoice's client, item and amounts under its own number. */
+export const creditNotePreviewSchema = z.object({
+  invoice_type: invoiceTypeSchema,
+  point_of_sale: z.number().int(),
+  number: z.number().int(),
+  number_text: z.string(),
+  issue_date: z.string(),
+  currency: z.enum(["USD", "ARS"]),
+  total: z.string(),
+  /** The invoice's own rate: a credit note never gets a new one. */
+  rate: z.string(),
+  rate_date: z.string().nullable(),
+  total_ars: z.string(),
+  service_from: z.string(),
+  service_to: z.string(),
+  /** Nota de crédito C: its own date. E: none. */
+  payment_due: z.string().nullable(),
+  client_name: z.string(),
+  client_id_label: z.string(),
+  client_id: z.string().nullable(),
+  client_iva_condition: z.string().nullable(),
+  client_country: z.string().nullable(),
+  description: z.string(),
+  issuer_name: z.string().nullable(),
+  issuer_address: z.string().nullable(),
+  is_test: z.boolean(),
+  cancels: cancelledInvoiceSchema,
+  /** The Monotributo figures without (before) and with (after) the cancellation. */
+  check: issueCheckSchema,
+  missing_issuer_fields: z.array(z.string()),
+  /** Id of the unresolved credit note that holds this sequence, if any. */
+  blocked_by: z.string().nullable(),
+  /** ARCA showed the invoice differently from what was sent: a warning, not a refusal. */
+  invoice_mismatch: z.boolean(),
+});
+
 const comparedFieldsSchema = z.record(z.string(), z.string());
 
 export const issuanceSchema = z.object({
@@ -76,6 +123,20 @@ export const issuanceSchema = z.object({
   number: z.number().int(),
   number_text: z.string(),
   template_id: z.string().nullable(),
+  document_kind: documentKindSchema,
+  /** Credit notes: the invoice it cancels. */
+  cancels: cancelledInvoiceSchema.nullable(),
+  /** Invoices: the credit note ARCA authorized, or may still have. */
+  credit_note: z
+    .object({
+      issuance_id: z.string(),
+      number_text: z.string(),
+      state: issuanceStateSchema,
+      invoice_id: z.string().nullable(),
+    })
+    .nullable(),
+  /** Invoices: "Anular con nota de crédito" applies now. */
+  cancellable: z.boolean(),
   state: issuanceStateSchema,
   unresolved: z.boolean(),
   /** Authorized by ARCA, but its PDF and invoice still need "Completar". */
@@ -125,6 +186,8 @@ export const issuanceListSchema = z.array(issuanceSchema);
 
 export type IssueCheck = z.infer<typeof issueCheckSchema>;
 export type IssuePreview = z.infer<typeof issuePreviewSchema>;
+export type CreditNotePreview = z.infer<typeof creditNotePreviewSchema>;
+export type DocumentKind = z.infer<typeof documentKindSchema>;
 export type Issuance = z.infer<typeof issuanceSchema>;
 export type IssuanceState = z.infer<typeof issuanceStateSchema>;
 
@@ -143,4 +206,13 @@ export function parseAmount(typed: string): string | null {
 
 export function isTest(environment: string): boolean {
   return environment === "homologacion";
+}
+
+/** What an issuance is, lower case: both are feminine, so the words around them don't change. */
+export const DOCUMENT_NOUNS: Record<DocumentKind, string> = { invoice: "factura", credit_note: "nota de crédito" };
+
+/** "Factura E 00004-00000001" or "Nota de crédito E 00004-00000001". */
+export function documentTitle(document: Pick<Issuance, "document_kind" | "invoice_type" | "number_text">): string {
+  const noun = DOCUMENT_NOUNS[document.document_kind];
+  return `${noun[0].toUpperCase()}${noun.slice(1)} ${document.invoice_type} ${document.number_text}`;
 }

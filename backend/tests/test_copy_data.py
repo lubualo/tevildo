@@ -268,6 +268,29 @@ def test_copy_keeps_a_credit_note_linked_to_its_invoice(seeded, src_storage, dst
     assert verify_only(open_source(SRC_URL), seeded["dst"], dst_storage, TODAY) == []
 
 
+def test_copy_keeps_a_credit_note_issuance_linked_to_its_invoices(seeded, src_storage, dst_storage):
+    with Session(seeded["src"]) as s:
+        sale = s.execute(select(ArcaIssuance)).scalar_one()
+        note = ArcaIssuance(
+            id=str(uuid.uuid4()), environment="homologacion", invoice_type="E", point_of_sale=4, number=1,
+            request_id=2, document_kind="credit_note", cancels_issuance_id=sale.id,
+            request_json='{"arca": {}, "printed": {}}', state="rejected", created_at=datetime(2026, 12, 2, 10, 0),
+        )
+        s.add(note)
+        s.flush()
+        sale.resolution_note = "rewritten after its credit note"  # so the table no longer lists it first
+        sale_id, note_id = sale.id, note.id
+        s.commit()
+
+    copy_all(open_source(SRC_URL), seeded["dst"], src_storage, dst_storage, TODAY)
+    with seeded["dst"].connect() as d:
+        copied = d.execute(
+            select(ArcaIssuance.document_kind, ArcaIssuance.cancels_issuance_id).where(ArcaIssuance.id == note_id)
+        ).one()
+    assert tuple(copied) == ("credit_note", sale_id)
+    assert verify_only(open_source(SRC_URL), seeded["dst"], dst_storage, TODAY) == []
+
+
 def test_preflight_flags_a_credit_note_without_its_invoice(seeded, src_storage, dst_storage):
     with Session(seeded["src"]) as s:
         _add_invoice(s, src_storage, "00002-00000002").document_kind = "credit_note"

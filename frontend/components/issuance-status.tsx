@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { type Issuance } from "@/lib/schemas/issuance";
+import { DOCUMENT_NOUNS, type Issuance } from "@/lib/schemas/issuance";
 
 type Tone = "neutral" | "attention" | "quiet";
 
@@ -32,6 +32,20 @@ export function issuanceStatus(issuance: StatusFields): {
     case "unknown":
       return { label: "Sin respuesta", tone: "attention" };
   }
+}
+
+/**
+ * "Factura E 00004-00000001" or "Nota de crédito E 00004-00000001". On a
+ * narrow screen the line breaks before the number, never inside it.
+ */
+export function IssuanceTitle({ issuance }: { issuance: Pick<Issuance, "document_kind" | "invoice_type" | "number_text"> }) {
+  const noun = DOCUMENT_NOUNS[issuance.document_kind];
+  return (
+    <>
+      {noun[0].toUpperCase()}
+      {noun.slice(1)} {issuance.invoice_type} <span className="whitespace-nowrap">{issuance.number_text}</span>
+    </>
+  );
 }
 
 export function IssuanceStatus({ issuance }: { issuance: StatusFields }) {
