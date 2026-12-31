@@ -68,7 +68,9 @@ class IssueCheck:
     percent_before: Decimal | None
     percent_after: Decimal | None
     level_after: ExclusionLevel | None
-    exceeds_k: bool  # issuing needs an explicit acknowledgement
+    # K is passed on one of the judged days. An invoice then needs an explicit acknowledgement; a
+    # credit note only says so (with left_to_k >= 0, it was passed on an earlier day, not today)
+    exceeds_k: bool
     category_before: str | None  # projected by the current recategorization window
     category_after: str | None
     # What is left once this invoice is issued (pessimistic, like the totals above)
@@ -132,13 +134,23 @@ def check_cancellation(
     total_ars: Decimal,
     now: datetime,
 ) -> IssueCheck:
-    """The same figures, without and with a locked credit note for `invoice_id` dated `issue_date`."""
+    """
+    The same figures, without and with a locked credit note for `invoice_id`
+    dated `issue_date`. Passing K is judged like on the dashboard
+    (monotributo_status.check_exclusion): also on the date of every invoice in
+    today's window, because a later credit note doesn't undo having passed it.
+    """
     before = _pessimistic(invoices, now)
+    window = exclusion_window(today)
+    invoiced_on = {
+        date.fromisoformat(inv.issue_date) for inv in before
+        if inv.issue_date and not is_credit_note(inv) and window.contains(inv.issue_date)
+    }
     credit_note = SimpleNamespace(
         id=CANDIDATE_ID, issue_date=issue_date.isoformat(), total_ars=total_ars, invoice_number=CREDIT_NOTE_LABEL,
         document_kind=CREDIT_NOTE, cancels_invoice_id=invoice_id, locked_at=now,
     )
-    return _compare(today, profile, before, [*before, credit_note], tables, judged_on={today})
+    return _compare(today, profile, before, [*before, credit_note], tables, judged_on={today} | invoiced_on)
 
 
 def _compare(
@@ -154,6 +166,7 @@ def _compare(
         check = status.current_recategorization
         return check.projected_category if check.applies else None
 
+    exceeds_k = any(_passes_k(after, tables, on) for on in judged_on)
     recategorization_before = status_before.current_recategorization
     recategorization_after = status_after.current_recategorization
     ladder = (
@@ -173,8 +186,10 @@ def _compare(
         total_after=total_after,
         percent_before=percent(total_before, table.limit_k) if table else None,
         percent_after=percent(total_after, table.limit_k) if table else None,
-        level_after=exclusion_level(percent(total_after, table.limit_k)) if table else None,
-        exceeds_k=any(_passes_k(after, tables, on) for on in judged_on),
+        level_after=(
+            None if table is None else "danger" if exceeds_k else exclusion_level(percent(total_after, table.limit_k))
+        ),
+        exceeds_k=exceeds_k,
         category_before=projected(status_before),
         category_after=projected(status_after),
         left_to_k=(table.limit_k - total_after).quantize(CENTS, ROUND_FLOOR) if table else None,

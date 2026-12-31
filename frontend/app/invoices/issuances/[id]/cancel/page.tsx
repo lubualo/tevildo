@@ -20,7 +20,7 @@ import {
 import { ErrorAlert } from "@/components/error-alert";
 import { Blockers, FieldHint, InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
 import { Page, PageHeader, Panel } from "@/components/page";
-import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson, outcomeUnknown } from "@/lib/api";
 import { argentinaToday, formatArs, formatDate, formatInCurrency, formatRate } from "@/lib/format";
 import {
   creditNotePreviewSchema,
@@ -34,6 +34,8 @@ import {
 const LOAD_FAILED = "No se pudo cargar la factura";
 const PREVIEW_FAILED = "No se pudo armar la vista previa";
 const ISSUE_FAILED = "No se pudo emitir la nota de crédito";
+const UNANSWERED =
+  "No llegó la respuesta del servidor, y puede que la nota de crédito se haya enviado igual. Antes de volver a intentar, fijate en Emisiones qué pasó con ella.";
 const HTTP_CONFLICT = 409;
 
 /** What the preview was asked for; issuing sends exactly the same values. */
@@ -361,12 +363,7 @@ export default function CancelWithCreditNotePage() {
       // to ARCA. Never retried from here; Emisiones shows what happened.
       setSending(false);
       setConfirming(false);
-      showResult({
-        kind: "error",
-        unanswered: true,
-        message:
-          "No llegó la respuesta del servidor, y puede que la nota de crédito se haya enviado igual. Antes de volver a intentar, fijate en Emisiones qué pasó con ella.",
-      });
+      showResult({ kind: "error", unanswered: true, message: UNANSWERED });
       return;
     }
     const parsed = response.ok ? issuanceSchema.safeParse(await response.json().catch(() => null)) : null;
@@ -377,8 +374,9 @@ export default function CancelWithCreditNotePage() {
     }
     setSending(false);
     setConfirming(false);
-    if (response.ok) {
-      showResult({ kind: "error", unanswered: true, message: `${ISSUE_FAILED}. Fijate en Emisiones qué pasó con ella.` });
+    // An answer that can't be read, or a server that broke on the way: ARCA may have it
+    if (response.ok || (await outcomeUnknown(response))) {
+      showResult({ kind: "error", unanswered: true, message: UNANSWERED });
       return;
     }
     const message = await apiErrorMessage(response, ISSUE_FAILED);

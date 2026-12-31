@@ -68,6 +68,8 @@ CLIENT_SPLIT = 300  # where the second column of the client block starts
 DESCRIPTION_WIDTH = 260
 TOTALS_WIDTH = 200
 QR_SIZE = 96
+FOOTER_TOP = MARGIN + QR_SIZE + 12  # the rule above ARCA's authorization
+FOOTER_GAP = 6  # what the last line of the totals keeps from it
 
 INK = Color(0.07, 0.07, 0.07)
 GREY = Color(0.37, 0.37, 0.37)
@@ -400,7 +402,7 @@ def _totals(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float
 def _footer(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, str]) -> None:
     """ARCA's authorization, at the foot of the page: the QR, the CAE and its due date."""
     right_edge = PAGE_WIDTH - MARGIN
-    page.rule(MARGIN, right_edge, MARGIN + QR_SIZE + 12, RULE, INK)
+    page.rule(MARGIN, right_edge, FOOTER_TOP, RULE, INK)
     widget = QrCodeWidget(qr_url(doc))
     x0, y0, x1, y1 = widget.getBounds()
     drawing = Drawing(QR_SIZE, QR_SIZE, transform=[QR_SIZE / (x1 - x0), 0, 0, QR_SIZE / (y1 - y0), 0, 0])
@@ -416,6 +418,11 @@ def _footer(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, 
     page.right(right_edge, MARGIN + 25, day(doc.cae_due_date))
 
 
+def _fits_one_page(doc: InvoiceDocument, words: dict[str, str], top: float) -> bool:
+    """Whether the totals drawn from `top` end above ARCA's authorization, tried on a scratch page."""
+    return _totals(_Page(Canvas(BytesIO(), pagesize=A4)), doc, words, top) >= FOOTER_TOP + FOOTER_GAP
+
+
 def render_invoice(doc: InvoiceDocument) -> bytes:
     english = doc.invoice_type == "E" and doc.language == ENGLISH
     words = (_ENGLISH_CREDIT_NOTE if doc.is_credit_note else _ENGLISH) if english else _SPANISH
@@ -425,13 +432,19 @@ def render_invoice(doc: InvoiceDocument) -> bytes:
     canvas.setTitle(f"{title} {doc.invoice_type} {doc.point_of_sale:05d}-{doc.number:08d}")
     page = _Page(canvas)
 
-    top = PAGE_HEIGHT - MARGIN
-    if doc.is_test:
-        top = _test_marks(canvas, page, top)
-    top = _header(canvas, page, doc, words, top)
-    top = _period(page, doc, words, top)
+    def start_page() -> float:
+        """The test marks and the heading, on every page; returns where the content starts."""
+        top = PAGE_HEIGHT - MARGIN
+        if doc.is_test:
+            top = _test_marks(canvas, page, top)
+        return _header(canvas, page, doc, words, top)
+
+    top = _period(page, doc, words, start_page())
     top = _client(page, doc, words, top)
     top = _item(page, doc, words, top)
+    if not _fits_one_page(doc, words, top):  # a long description: totals and CAE go on a second page
+        canvas.showPage()
+        top = start_page()
     _totals(page, doc, words, top)
     _footer(canvas, page, doc, words)
 

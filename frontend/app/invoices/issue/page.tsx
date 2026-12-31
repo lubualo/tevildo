@@ -22,7 +22,7 @@ import {
 import { ErrorAlert } from "@/components/error-alert";
 import { Blockers, FieldHint, InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
 import { Page, PageHeader, Panel } from "@/components/page";
-import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson, outcomeUnknown } from "@/lib/api";
 import { argentinaToday, formatArs, formatDate, formatInCurrency, formatRate } from "@/lib/format";
 import { issuanceSchema, issuePreviewSchema, parseAmount, type IssuePreview } from "@/lib/schemas/issuance";
 import { templateListSchema, type InvoiceTemplate } from "@/lib/schemas/templates";
@@ -30,6 +30,8 @@ import { templateListSchema, type InvoiceTemplate } from "@/lib/schemas/template
 const LOAD_FAILED = "No se pudieron cargar las plantillas";
 const PREVIEW_FAILED = "No se pudo armar la vista previa";
 const ISSUE_FAILED = "No se pudo emitir la factura";
+const UNANSWERED =
+  "No llegó la respuesta del servidor, y puede que la factura se haya enviado igual. Antes de volver a intentar, fijate en Emisiones qué pasó con ella.";
 const HTTP_CONFLICT = 409;
 
 const CURRENCY_NAMES: Record<InvoiceTemplate["currency"], string> = { USD: "en dólares", ARS: "en pesos" };
@@ -336,12 +338,7 @@ export default function IssueInvoicePage({ searchParams }: { searchParams: Promi
       // to ARCA. Never retried from here; Emisiones shows what happened.
       setSending(false);
       setConfirming(false);
-      showResult({
-        kind: "error",
-        unanswered: true,
-        message:
-          "No llegó la respuesta del servidor, y puede que la factura se haya enviado igual. Antes de volver a intentar, fijate en Emisiones qué pasó con ella.",
-      });
+      showResult({ kind: "error", unanswered: true, message: UNANSWERED });
       return;
     }
     const parsed = response.ok ? issuanceSchema.safeParse(await response.json().catch(() => null)) : null;
@@ -352,8 +349,9 @@ export default function IssueInvoicePage({ searchParams }: { searchParams: Promi
     }
     setSending(false);
     setConfirming(false);
-    if (response.ok) {
-      showResult({ kind: "error", unanswered: true, message: `${ISSUE_FAILED}. Fijate en Emisiones qué pasó con ella.` });
+    // An answer that can't be read, or a server that broke on the way: ARCA may have it
+    if (response.ok || (await outcomeUnknown(response))) {
+      showResult({ kind: "error", unanswered: true, message: UNANSWERED });
       return;
     }
     const message = await apiErrorMessage(response, ISSUE_FAILED);

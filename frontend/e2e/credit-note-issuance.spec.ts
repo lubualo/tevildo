@@ -397,6 +397,14 @@ test("a credit note without an answer keeps the invoice in force and blocks a se
   await expect(outcome.getByRole("button", { name: "Consultar a ARCA" })).toBeDisabled();
   expect(await overflowsHorizontally(page)).toBe(false);
 
+  // Facturas names the document that waits: the credit note, not the invoice with the same number
+  arca.calls.issue.push("sent before");
+  await page.goto("/invoices");
+  await expect(page.getByRole("status").filter({ hasText: "sin resolver" })).toContainText(
+    "La emisión de la Nota de crédito E 00004-00000001 quedó sin resolver. Hasta resolverla no se puede emitir otra nota de crédito E en ese punto de venta.",
+  );
+  arca.calls.issue.length = 0;
+
   // Its invoice can't get a second credit note meanwhile: nothing is asked or sent
   await page.goto(`/invoices/issuances/${SALE_ISSUANCE}/cancel`);
   await expect(page.getByText("No hay nada para anular acá")).toBeVisible();
@@ -407,4 +415,35 @@ test("a credit note without an answer keeps the invoice in force and blocks a se
   );
   expect(arca.calls.preview).toEqual([]);
   expect(arca.calls.issue).toEqual([]);
+});
+
+test("a server that breaks while issuing doesn't pass for a refusal", async ({ page }) => {
+  await fakeArca(page);
+  let answer = { status: 500, json: { detail: "Internal server error" } as Json };
+  await page.route("**/api/issuance/credit-note", (route) => route.fulfill(answer));
+  const send = async () => {
+    await page.goto(`/invoices/issuances/${SALE_ISSUANCE}/cancel`);
+    await page.getByRole("button", { name: "Emitir en ARCA de prueba" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Emitir nota de crédito" }).click();
+  };
+
+  await send();
+  await expect(page.getByText("puede que la nota de crédito se haya enviado igual")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver Emisiones" })).toBeVisible();
+
+  // The API's own 502 comes before anything is sent: it is shown as it is
+  answer = { status: 502, json: { detail: "ARCA no respondió a tiempo." } };
+  await send();
+  await expect(page.getByText("ARCA no respondió a tiempo.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ver Emisiones" })).toHaveCount(0);
+});
+
+test("cancelling says when K was already passed on an earlier day", async ({ page }) => {
+  await fakeArca(page, { preview: preview({ check: check({ exceeds_k: true, level_after: "danger" }) }) });
+  await page.goto(`/invoices/issuances/${SALE_ISSUANCE}/cancel`);
+  await expect(page.getByRole("region", { name: "Monotributo sin la factura anulada" })).toContainText(
+    "ya lo superaste en una fecha anterior: anular esta factura no lo borra",
+  );
+  // Information only: a credit note never needs an acknowledgement
+  await expect(page.getByRole("button", { name: "Emitir en ARCA de prueba" })).toBeEnabled();
 });

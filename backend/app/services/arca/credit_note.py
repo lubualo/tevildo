@@ -143,8 +143,10 @@ def check_credit_note_date(
         )
 
 
-def _target(db: Session, issuance_id: str, environment: Environment) -> ArcaIssuance:
-    """The invoice's issuance, if it can be cancelled in this environment."""
+def _target(
+    db: Session, issuance_id: str, credentials: ArcaCredentials, environment: Environment,
+) -> ArcaIssuance:
+    """The invoice's issuance, if it can be cancelled in this environment by this taxpayer."""
     target = db.get(ArcaIssuance, issuance_id)
     if target is None:
         raise NotFound("No existe esa emisión.")
@@ -153,6 +155,10 @@ def _target(db: Session, issuance_id: str, environment: Environment) -> ArcaIssu
     problem = cancellation_problem(db, target)
     if problem:
         raise IssueRefused(problem)
+    # The credit note names the invoice under the certificate's CUIT. Under
+    # another one ARCA may authorize it with only a remark (WSFEv1 10041).
+    if printed_document(target).issuer_cuit != credentials.cuit:
+        raise IssueRefused("Esa factura se emitió con otro CUIT: el certificado de ARCA de este servidor no la puede anular.")
     return target
 
 
@@ -208,7 +214,7 @@ def preview(
 ) -> CreditNotePreview:
     """The credit note as it would be issued now. Reads from ARCA, writes only the call log."""
     refuse_production(environment)
-    target = _target(db, request.issuance_id, environment)
+    target = _target(db, request.issuance_id, credentials, environment)
     now = clock()
     arca = ArcaSession(db, transport, credentials, environment, target.invoice_type)
     return _draft(db, arca, target, request, argentina_today(now), now)
@@ -265,7 +271,7 @@ def issue(
     is blocked.
     """
     refuse_production(environment)
-    target = _target(db, request.issuance_id, environment)
+    target = _target(db, request.issuance_id, credentials, environment)
     now = clock()
     arca = ArcaSession(db, transport, credentials, environment, target.invoice_type)
     draft = _draft(db, arca, target, request, argentina_today(now), now)

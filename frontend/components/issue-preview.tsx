@@ -179,7 +179,7 @@ function barParts(before: number, after: number): [kept: number, moved: number] 
 }
 
 /** The sentences that name what is being issued: an invoice adds to the totals, a credit note takes away. */
-const CHECK_WORDS: Record<DocumentKind, { title: string; passesK: string; legend: string }> = {
+const CHECK_WORDS: Record<DocumentKind, { title: string; passesK: string; passedK?: string; legend: string }> = {
   invoice: {
     title: "Monotributo con esta factura",
     passesK: "Con esta factura superás el límite de la categoría K: quedás excluido del Monotributo desde ese día.",
@@ -188,6 +188,9 @@ const CHECK_WORDS: Record<DocumentKind, { title: string; passesK: string; legend
   credit_note: {
     title: "Monotributo sin la factura anulada",
     passesK: "Aun sin esta factura seguís por encima del límite de la categoría K.",
+    // Under the limit today, but passed on an earlier day of the window
+    passedK:
+      "Hoy el total queda por debajo del límite de la categoría K, pero ya lo superaste en una fecha anterior: anular esta factura no lo borra.",
     legend:
       "La parte rayada es lo que deja de sumar la factura anulada. Las facturas que todavía no bloqueaste también están contadas.",
   },
@@ -323,7 +326,7 @@ export function MonotributoCheck({ check, kind = "invoice" }: { check: IssueChec
       {check.exceeds_k && (
         <p className="mt-3.5 flex items-start gap-2 rounded-md bg-status-danger-tint px-3 py-2 text-sm font-medium text-status-danger">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {words.passesK}
+          {Number(check.left_to_k) >= 0 && words.passedK ? words.passedK : words.passesK}
         </p>
       )}
 

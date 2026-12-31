@@ -6,14 +6,18 @@ and nothing is ever issued.
 """
 import json
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
+from io import BytesIO
 from types import SimpleNamespace
 
+import pdfplumber
 import pytest
 import requests
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.models import ArcaIssuance, Invoice, StoredFile
 from app.models.invoice import CREDIT_NOTE, INVOICE
@@ -24,7 +28,7 @@ from app.services.arca.environment import ProductionRefused
 from app.services.arca.transport import Environment, Service
 from app.services.invoice_pdf import qr_payload, render_invoice
 from app.services.issue_check import check_cancellation
-from app.services.monotributo_status import load_invoices
+from app.services.monotributo_status import CategoryTable, build_status, load_invoices
 from app.services.storage import read_verified
 from app.services.windows import exclusion_window, window_totals
 from tests.arca_fakes import (
@@ -295,6 +299,24 @@ def test_the_cancellation_check_only_lowers_the_windows_that_hold_both():
     assert not inside.exceeds_k and not inside.judged  # no category table here: nothing to judge against
 
 
+def test_cancelling_does_not_erase_having_passed_k_on_an_earlier_day():
+    """The credit note comes days after the invoice: the dashboard keeps showing the breach, and so does the check."""
+    now = NOW.replace(tzinfo=None)
+    table = CategoryTable("t", date(2026, 1, 1), {letter: Decimal(1000 * n) for n, letter in enumerate("ABCDEFGHIJK", 1)})
+    sales = [_sale("base", "2026-11-01", "9000"), _sale("over", "2026-12-01", "3000")]
+    later = check_cancellation(TODAY, PROFILE, sales, [table], "over", TODAY, Decimal("3000"), now)
+    assert later.total_after == Decimal("9000") and later.left_to_k == Decimal("2000")
+    assert later.exceeds_k and later.level_after == "danger"
+
+    credit = SimpleNamespace(**(vars(_sale("nc", TODAY.isoformat(), "3000")) | {
+        "document_kind": CREDIT_NOTE, "cancels_invoice_id": "over",
+    }))
+    assert build_status(TODAY, PROFILE, [*sales, credit], [table]).exclusion.status == "danger"
+
+    same_day = check_cancellation(TODAY, PROFILE, sales, [table], "over", date(2026, 12, 1), Decimal("3000"), now)
+    assert not same_day.exceeds_k and same_day.level_after != "danger"
+
+
 def test_a_preview_reads_and_sends_nothing(db_session, arca, storage, issuer, factura_e, clock):
     invoice = issue(db_session, arca, storage, factura_e, clock)
     shown = preview(db_session, arca, invoice, clock, issue_date=TODAY)
@@ -342,6 +364,18 @@ def test_an_invoice_is_cancelled_only_once(db_session, arca, storage, issuer, fa
         cancel(db_session, arca, storage, note, clock, number=2)
     assert len(arca.called("FECAESolicitar")) == sent
     assert not credit_note.can_cancel(db_session, invoice) and not credit_note.can_cancel(db_session, note)
+
+
+def test_an_invoice_of_another_cuit_is_not_cancelled(db_session, arca, storage, issuer, factura_c, clock):
+    invoice = issue(db_session, arca, storage, factura_c, clock)
+    asked = len(arca.sent)
+    other = replace(CREDENTIALS, cuit="20111111112")
+    request = credit_note.CreditNoteRequest(invoice.id, TODAY)
+    with pytest.raises(service.IssueRefused, match="otro CUIT"):
+        credit_note.preview(db_session, arca.transport(), other, request, clock=clock)
+    with pytest.raises(service.IssueRefused, match="otro CUIT"):
+        credit_note.issue(db_session, arca.transport(), other, storage, request, expected_number=1, clock=clock)
+    assert len(arca.sent) == asked
 
 
 def _uploaded_credit_note(db, cancels_invoice_id: str | None = None) -> Invoice:
@@ -500,6 +534,26 @@ def test_a_credit_note_arca_does_not_have_frees_the_invoice(db_session, arca, st
     assert credit_note.can_cancel(db_session, invoice)
 
 
+@pytest.mark.parametrize("cancels", [(11, 3, 7), None])
+def test_a_credit_note_for_another_invoice_is_never_taken_for_this_one(
+    db_session, arca, storage, issuer, factura_c, clock, cancels,
+):
+    """Same client, amount and day, but it cancels another invoice (e.g. issued from another database)."""
+    invoice = issue(db_session, arca, storage, factura_c, clock)
+    arca.operations["FECAESolicitar"] = requests.ReadTimeout()
+    unknown = cancel(db_session, arca, storage, invoice, clock)
+    clock.advance(minutes=3)
+    arca.operations |= {
+        "FECompConsultar": fe_consult_answer(1, "160000", voucher_type=13, cancels=cancels),
+        "FECompUltimoAutorizado": wsfe_answer(1),
+    }
+    resolved = service.resolve(db_session, arca.transport(), CREDENTIALS, storage, unknown.id, clock=clock)
+    assert resolved.state == "conflict" and resolved.cae is None and resolved.invoice_id is None
+    assert db_session.get(Invoice, invoice.invoice_id).cancelled_by is None
+    conflict = service.conflict_of(resolved)
+    assert (conflict.sent["cancels"], conflict.found["cancels"]) == ("11-3-1", "11-3-7" if cancels else "")
+
+
 # --- After the CAE ----------------------------------------------------------------------------
 
 def test_a_failed_pdf_keeps_the_credit_note_and_can_be_completed(db_session, arca, storage, issuer, factura_c, clock):
@@ -525,6 +579,27 @@ def test_completing_refuses_when_another_credit_note_took_the_invoice(db_session
         service.complete(db_session, storage, note.id, clock=clock)
     db_session.refresh(note)
     assert note.state == "authorized" and note.invoice_id is None  # the CAE is kept
+
+
+def test_completing_twice_at_once_ends_the_same_for_both(db_session, arca, storage, issuer, factura_c, clock, monkeypatch):
+    invoice = issue(db_session, arca, storage, factura_c, clock)
+    arca_answers_a_credit_note_c(arca)
+    note = cancel(db_session, arca, BrokenStorage(storage.root / "broken"), invoice, clock)
+
+    # The other request saves it after this one saw it unfinished
+    original, others = service._cancelled_invoice_id, []
+
+    def overtaken(db, issuance):
+        if not others:
+            others.append(None)
+            with Session(db.get_bind()) as other:
+                others.append(service.complete(other, storage, issuance.id, clock=clock).invoice_id)
+        return original(db, issuance)
+
+    monkeypatch.setattr(service, "_cancelled_invoice_id", overtaken)
+    completed = service.complete(db_session, storage, note.id, clock=clock)
+    assert completed.invoice_id == others[1] is not None
+    assert len(db_session.scalars(select(Invoice).where(Invoice.document_kind == CREDIT_NOTE)).all()) == 1
 
 
 # --- Production is refused --------------------------------------------------------------------
@@ -590,6 +665,30 @@ def test_the_credit_note_e_pdf_drops_what_arca_was_not_told():
         assert absent not in text, absent
     payload = json.loads(qr_payload(document))
     assert (payload["tipoCmp"], payload["nroCmp"], payload["ctz"]) == (21, 1, 1191.384)
+
+
+def _pages(pdf: bytes) -> list[str]:
+    with pdfplumber.open(BytesIO(pdf)) as document:
+        return [page.extract_text() for page in document.pages]
+
+
+@pytest.mark.parametrize("length", [700, 1000])
+def test_a_long_description_never_reaches_the_cae(length):
+    """Everything as long as the forms allow: the totals and ARCA's authorization go on a second page."""
+    document = _credit_note_document(
+        description=("desarrollo de software " * 50)[:length], issuer_address="Avenida Siempreviva 742 " * 12,
+        client_name="Cliente " * 25, client_address="Calle Falsa 123, " * 17,
+    )
+    pages = _pages(render_invoice(document))
+    assert len(pages) == 2
+    assert CAE not in pages[0] and CAE in pages[1]
+    assert "$ 160.000,00" not in pages[0] and "$ 160.000,00" in pages[1]  # the total, next to the CAE
+    assert all("00003 00000001" in page and "SIN VALIDEZ FISCAL" in page for page in pages)
+    with pdfplumber.open(BytesIO(render_invoice(document))) as opened:
+        first = opened.pages[0]
+        assert max(char["bottom"] for char in first.chars) < first.height - 20  # nothing falls off the page
+    assert render_invoice(document) == render_invoice(document)
+    assert len(_pages(render_invoice(_credit_note_document()))) == 1
 
 
 def test_the_credit_note_pdf_is_stored_and_rebuilt_identically(db_session, arca, storage, issuer, factura_e, clock):

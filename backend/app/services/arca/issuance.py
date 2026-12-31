@@ -671,6 +671,10 @@ def complete(db: Session, storage: Storage, issuance_id: str, clock: Clock = utc
         return issuance
 
     cancelled_invoice_id = _cancelled_invoice_id(db, issuance)
+    if cancelled_invoice_id is not None and db.scalar(
+        select(Invoice.id).where(Invoice.cancels_invoice_id == cancelled_invoice_id)
+    ):
+        return _completed_meanwhile(db, issuance)
     document = printed_document(issuance)
     # The day ARCA's rate is from (the last one with a rate before the issue date).
     # Pesos, and issuances from before the rate's day was kept: the issue date.
@@ -704,14 +708,14 @@ def complete(db: Session, storage: Storage, issuance_id: str, clock: Clock = utc
         cancels_invoice_id=cancelled_invoice_id,
         stored_file_id=stored_file.id,
     )
-    db.add(stored_file)
-    db.flush()
-    db.add(invoice)
     try:
+        db.add(stored_file)
         db.flush()
-    except IntegrityError:  # one credit note per invoice: another one got linked meanwhile
+        db.add(invoice)
+        db.flush()
+    except IntegrityError:  # the same PDF, or the same cancelled invoice, got there first
         db.rollback()
-        raise NotResolvable(_ALREADY_CANCELLED) from None
+        return _completed_meanwhile(db, issuance)
     claimed = db.execute(
         update(ArcaIssuance)
         .where(ArcaIssuance.id == issuance.id, ArcaIssuance.invoice_id.is_(None))
@@ -726,9 +730,15 @@ def complete(db: Session, storage: Storage, issuance_id: str, clock: Clock = utc
     return issuance
 
 
-_ALREADY_CANCELLED = (
-    "La factura que anula ya tiene otra nota de crédito cargada en Tevildo. Quitale ese vínculo y completá de nuevo."
-)
+def _completed_meanwhile(db: Session, issuance: ArcaIssuance) -> ArcaIssuance:
+    """Something took this document's place: another "Completar" of the same issuance, or another credit note."""
+    db.refresh(issuance)
+    if issuance.invoice_id is None:
+        raise NotResolvable(
+            "La factura que anula ya tiene otra nota de crédito cargada en Tevildo. "
+            "Quitale ese vínculo y completá de nuevo."
+        )
+    return issuance
 
 
 def _cancelled_invoice_id(db: Session, issuance: ArcaIssuance) -> str | None:
@@ -738,9 +748,6 @@ def _cancelled_invoice_id(db: Session, issuance: ArcaIssuance) -> str | None:
     cancelled = db.get(ArcaIssuance, issuance.cancels_issuance_id)
     if cancelled.invoice_id is None:
         raise NotResolvable("Completá primero la factura que esta nota de crédito anula: le falta el PDF.")
-    taken = db.scalar(select(Invoice.id).where(Invoice.cancels_invoice_id == cancelled.invoice_id))
-    if taken is not None:
-        raise NotResolvable(_ALREADY_CANCELLED)
     return cancelled.invoice_id
 
 
@@ -847,10 +854,31 @@ def _resolution_json(issuance: ArcaIssuance, found: FoundInvoice | None, **facts
     previous = json.loads(issuance.arca_result_json) if issuance.arca_result_json else {}
     previous.setdefault("resolutions", []).append({
         "found": found.raw if found else None,
-        "found_fields": found.fields if found else None,
+        "found_fields": _shown(issuance, found) if found else None,
         **facts,
     })
     return json.dumps(previous, ensure_ascii=False, default=str)
+
+
+def _must_match(issuance: ArcaIssuance) -> dict[str, str]:
+    """
+    What ARCA has to show under that number for it to be this issuance. For a
+    credit note that includes the invoice it cancels: another one for the same
+    client, amount and day would otherwise pass for it, and cancel the wrong invoice.
+    """
+    module = _MODULES[issuance.invoice_type]
+    sent = json.loads(issuance.request_json)["arca"]
+    fields = module.expected(sent)
+    if issuance.document_kind == CREDIT_NOTE:
+        fields["cancels"] = module.expected_identity(sent)["cancels"]
+    return fields
+
+
+def _shown(issuance: ArcaIssuance, found: FoundInvoice) -> dict[str, str]:
+    """The same fields, as ARCA has them."""
+    if issuance.document_kind == CREDIT_NOTE:
+        return found.fields | {"cancels": found.identity.get("cancels", "")}
+    return found.fields
 
 
 def resolvable_at(issuance: ArcaIssuance) -> datetime:
@@ -871,11 +899,10 @@ def conflict_of(issuance: ArcaIssuance) -> Conflict | None:
     if issuance.state != "conflict":
         return None
     last_check = json.loads(issuance.arca_result_json)["resolutions"][-1]
-    module = wsfex if issuance.invoice_type == "E" else wsfe
     return Conflict(
         asked_at=last_check["asked_at"],
         last_number=last_check["last_number"],
-        sent=module.expected(json.loads(issuance.request_json)["arca"]),
+        sent=_must_match(issuance),
         found=last_check["found_fields"],
     )
 
@@ -907,8 +934,6 @@ def resolve(
         return issuance
 
     arca = ArcaSession(db, transport, credentials, environment, issuance.invoice_type)
-    module = wsfex if issuance.invoice_type == "E" else wsfe
-    sent = json.loads(issuance.request_json)["arca"]
     found = arca.find(issuance)
     last = arca.last_number(issuance.point_of_sale, issuance.document_kind)
     facts: dict[str, Any] = {"asked_at": naive(now).isoformat(), "last_number": last}
@@ -916,7 +941,7 @@ def resolve(
         facts["last_request_id"] = arca.ask(wsfex.last_request_id)  # information only: rejected Ids count too
     result_json = _resolution_json(issuance, found, **facts)
 
-    if found is not None and found.fields == module.expected(sent) and found.cae:
+    if found is not None and _shown(issuance, found) == _must_match(issuance) and found.cae:
         # Finding it is also its read-back: the CAE is ARCA's own, the rest is compared
         _transition(
             db, issuance.id, UNRESOLVED_STATES, state="authorized", cae=found.cae,
