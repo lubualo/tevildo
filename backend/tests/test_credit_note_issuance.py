@@ -784,6 +784,33 @@ def test_api_says_why_nothing_was_sent(api, arca, issuer, factura_c):
     assert len(arca.called("FECAESolicitar")) == 1
 
 
+def test_api_says_nothing_was_issued_only_when_that_is_certain(api, arca, issuer, factura_c):
+    invoice = _issue_by_api(api, factura_c, "160000.00")
+    body = {"issuance_id": invoice["id"], "issue_date": "2026-12-18"}
+    confirm = body | {"expected_number": 1}
+    answering = arca.operations["FECompUltimoAutorizado"]
+
+    arca.operations["FECompUltimoAutorizado"] = requests.ReadTimeout()
+    template = {"template_id": factura_c.id, "issue_date": "2026-12-18", "amount": "1000.00"}
+    for path, asked in [
+        ("/credit-note/preview", body), ("/credit-note", confirm),
+        ("/preview", template), ("", template | {"expected_number": 2}),
+    ]:
+        failed = api.post(f"/api/issuance{path}", json=asked)
+        assert failed.status_code == 502
+        assert failed.json()["detail"] == (
+            "ARCA no respondió a tiempo. No se emitió nada: probá de nuevo más tarde."
+        )
+    assert len(arca.called("FECAESolicitar")) == 1  # only the invoice
+
+    # Once it was sent, a failed question about it says nothing of the kind
+    arca.operations["FECompUltimoAutorizado"] = answering
+    arca.operations["FECAESolicitar"] = requests.ReadTimeout()
+    unknown = api.post("/api/issuance/credit-note", json=confirm).json()
+    assert unknown["state"] == "unknown"
+    assert "No se emitió nada" not in (unknown["error_message"] or "")
+
+
 def test_api_keeps_an_uploaded_credit_note_off_an_invoice_tevildo_is_cancelling(api, arca, db_session, issuer, factura_c):
     invoice = _issue_by_api(api, factura_c, "160000.00")
     arca.operations["FECAESolicitar"] = requests.ConnectionError()

@@ -60,12 +60,14 @@ def _ask(
 
 
 def last_numbers(
-    db: Session, transport: ArcaTransport, credentials: ArcaCredentials, point_of_sale: int
+    db: Session, transport: ArcaTransport, credentials: ArcaCredentials, point_of_sale: int,
+    only: InvoiceType | None = None,
 ) -> list[LastNumber]:
     results = []
-    for invoice_type, source in _SOURCES.items():
+    for invoice_type in [only] if only else _SOURCES:
         try:
-            results.append(LastNumber(invoice_type, _ask(db, transport, credentials, source, point_of_sale)))
+            number = _ask(db, transport, credentials, _SOURCES[invoice_type], point_of_sale)
+            results.append(LastNumber(invoice_type, number))
         except ArcaError as error:
             results.append(LastNumber(invoice_type, None, error))
     return results

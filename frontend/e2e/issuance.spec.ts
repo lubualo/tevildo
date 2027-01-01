@@ -231,6 +231,30 @@ test.afterEach(async ({ page }) => {
   await page.request.post(`/api/templates/${templateId}/archive`);
 });
 
+test("the form says whether ARCA answers before anything is filled in", async ({ page }) => {
+  await fakeIssuanceApi(page);
+  const asked: unknown[] = [];
+  let answer: Json = { invoice_type: "E", number: null, problem: "ARCA no respondió a tiempo." };
+  await page.route("**/api/arca/last-numbers", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: { point_of_sale: 4, results: [answer] } });
+  });
+  await page.goto("/invoices/issue");
+  const status = page.getByTestId("arca-status");
+  await expect(status).toContainText("ARCA no respondió a tiempo. Es probable que la vista previa también falle.");
+  expect(asked[0]).toEqual({ point_of_sale: 4, invoice_type: "E" }); // the dev server runs effects twice
+  expect(await overflowsHorizontally(page)).toBe(false);
+
+  answer = { invoice_type: "E", number: 0, problem: null }; // none issued yet is an answer too
+  await status.getByRole("button", { name: "Volver a probar" }).click();
+  await expect(status).toHaveText("ARCA de prueba responde.");
+
+  // It only informs: the preview takes its place
+  await page.getByRole("button", { name: "Vista previa" }).click();
+  await expect(page.getByRole("region", { name: "Vista previa de la factura" })).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
 async function openPreview(page: Page) {
   await page.goto("/invoices/issue");
   await expect(page.getByRole("combobox", { name: "Plantilla" })).toContainText("Acme mensual");

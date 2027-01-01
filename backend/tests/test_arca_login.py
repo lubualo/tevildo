@@ -290,6 +290,16 @@ def test_api_credentials_states(client, configure, monkeypatch):
     assert client.get("/api/arca/credentials").json() == {"state": "invalid", "expires_at": None}
 
 
+def test_api_last_number_of_one_type_asks_only_that_service(arca_api, arca, configure):
+    """The status line on "Emitir factura": the other type's service being down must not slow it."""
+    configure()
+    resp = arca_api.post("/api/arca/last-numbers", json={"point_of_sale": 2, "invoice_type": "E"})
+    assert resp.status_code == 200
+    assert [result["invoice_type"] for result in resp.json()["results"]] == ["E"]
+    assert arca.sent and not any(sent.service is Service.WSFE for sent in arca.sent)
+    assert arca_api.post("/api/arca/last-numbers", json={"point_of_sale": 2, "invoice_type": "A"}).status_code == 422
+
+
 def test_api_last_numbers(arca_api, arca, configure):
     configure()
     arca.answers[Service.WSFEX] = wsfex_answer(0)

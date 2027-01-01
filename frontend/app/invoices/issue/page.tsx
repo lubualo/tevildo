@@ -19,6 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ArcaStatus } from "@/components/arca-status";
 import { ErrorAlert } from "@/components/error-alert";
 import { Blockers, FieldHint, InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
 import { Page, PageHeader, Panel } from "@/components/page";
@@ -411,6 +412,14 @@ export default function IssueInvoicePage({ searchParams }: { searchParams: Promi
                     {template &&
                       `Factura ${template.invoice_type}, punto de venta ${template.point_of_sale}, ${CURRENCY_NAMES[template.currency]}.`}
                   </FieldHint>
+                  {/* The preview asks ARCA the same: once there is one, it is the answer */}
+                  {template && result.kind === "idle" && (
+                    <ArcaStatus
+                      key={`${template.invoice_type}-${template.point_of_sale}`}
+                      invoiceType={template.invoice_type}
+                      pointOfSale={template.point_of_sale}
+                    />
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-1.5">

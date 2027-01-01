@@ -25,7 +25,7 @@ from app.models.invoice import CREDIT_NOTE
 from app.services.arca import credit_note
 from app.services.arca import issuance as service
 from app.services.arca.environment import ProductionRefused
-from app.services.arca.errors import ArcaError
+from app.services.arca.errors import ArcaError, ArcaUnavailable
 from app.services.arca.transport import ArcaTransport
 from app.services.issue_check import IssueCheck
 from app.services.storage import Storage, get_storage
@@ -465,6 +465,19 @@ def _fail(error: Exception) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=problem_text(error))
 
 
+def _fail_unsent(error: Exception) -> HTTPException:
+    """
+    For previews and issuing, where an ArcaError always comes before anything
+    is sent (what happens after sending is an outcome, not an error): say so.
+    """
+    failure = _fail(error)
+    if isinstance(error, ArcaUnavailable):
+        failure.detail += " No se emitió nada: probá de nuevo más tarde."
+    elif isinstance(error, ArcaError):
+        failure.detail += " No se emitió nada."
+    return failure
+
+
 def _request(body: IssueBody) -> service.IssueRequest:
     return service.IssueRequest(template_id=body.template_id, issue_date=body.issue_date, amount=body.amount)
 
@@ -479,7 +492,7 @@ def preview_issue(
     try:
         return _preview(service.preview(db, transport, credentials, _request(body)))
     except (service.IssuanceError, ArcaError) as error:
-        raise _fail(error) from None
+        raise _fail_unsent(error) from None
 
 
 @router.post("", response_model=IssuanceResponse)
@@ -503,7 +516,7 @@ def issue_invoice(
             expected_number=body.expected_number, expected_rate=body.expected_rate, acknowledge_k=body.acknowledge_k,
         )
     except (service.IssuanceError, ArcaError) as error:
-        raise _fail(error) from None
+        raise _fail_unsent(error) from None
     return _issuance(db, issued)
 
 
@@ -521,7 +534,7 @@ def preview_credit_note(
     try:
         return _credit_note_preview(credit_note.preview(db, transport, credentials, _credit_note_request(body)))
     except (service.IssuanceError, ArcaError) as error:
-        raise _fail(error) from None
+        raise _fail_unsent(error) from None
 
 
 @router.post("/credit-note", response_model=IssuanceResponse)
@@ -543,7 +556,7 @@ def issue_credit_note(
             db, transport, credentials, storage, _credit_note_request(body), expected_number=body.expected_number,
         )
     except (service.IssuanceError, ArcaError) as error:
-        raise _fail(error) from None
+        raise _fail_unsent(error) from None
     return _issuance(db, issued)
 
 
