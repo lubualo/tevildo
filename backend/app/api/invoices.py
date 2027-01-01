@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models import Invoice, StoredFile, InvoiceParseAttempt
 from app.models.invoice import CREDIT_NOTE, INVOICE
+from app.services.arca.credit_note import live_credit_note
 from app.services.storage import (
     Storage,
     StorageIntegrityError,
@@ -434,6 +435,11 @@ def _check_cancellation(db: Session, invoice: Invoice, update: dict) -> None:
     problem = link_problem(target, already_cancelled=target.cancelled_by is not None)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
+    if target.issuance is not None and live_credit_note(db, target.issuance.id) is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Esa factura tiene una nota de crédito emitida desde Tevildo. Mirala en Emisiones.",
+        )
 
 
 @router.delete("/{invoice_id}")

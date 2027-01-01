@@ -261,18 +261,20 @@ No exchange rate: it is chosen when issuing.
 ---
 
 ### 2.13 `arca_issuance`
-Every attempt to issue an invoice through ARCA (Phase 8), written **before** the request is sent ("about to issue number N") and never deleted. The protocol is in ARCHITECTURE.md ("Issuing an invoice").
+Every attempt to issue an invoice or a credit note through ARCA (Phase 8, step 8.5), written **before** the request is sent ("about to issue number N") and never deleted. The protocol is in ARCHITECTURE.md ("Issuing an invoice", "Credit notes").
 
 **Key fields**
 - `id`, `environment`, `invoice_type` (`E` / `C`), `point_of_sale`, `number` (`BIGINT`)
-- `request_id` – the WSFEX request Id (`BIGINT`), E only; never reused
+- `document_kind` – `invoice` (default) or `credit_note`; each kind has its own number sequence per type and punto de venta
+- `cancels_issuance_id` – credit notes only, and always: the issuance of the invoice it cancels (FK to this table)
+- `request_id` – the WSFEX request Id (`BIGINT`), E only; never reused, one sequence for invoices and credit notes
 - `template_id` – the template it came from
-- `request_json` – `{"arca": the exact fields sent, without the credentials, "printed": what the PDF shows, "rate_date": the day ARCA's rate is from (E), else null}`
+- `request_json` – `{"arca": the exact fields sent, without the credentials, "printed": what the PDF shows, "rate_date": the day ARCA's rate is from (E), else null}`; a credit note's rate and `rate_date` are its invoice's
 - `state` – `pending` (recorded, maybe sent), `authorized`, `rejected`, `unknown` (sent, answer unknown), `conflict` (ARCA has something else under this number), `not_issued`
 - `cae`, `cae_due_date` (ISO date)
 - `arca_result_json` – ARCA's answer and observations, plus every later check (`resolutions`) and every read-back of the authorized invoice (`verifications`: when, `verified` / `mismatch` / `failed`, the differences, what ARCA showed; the last one ARCA answered is the one that stands)
 - `error_code`, `error_message`, `resolution_note` (why a person dismissed a conflict)
-- `invoice_id` – the invoice it created, once authorized and its PDF stored
+- `invoice_id` – the `invoice` row it created (an invoice, or a credit note linked to the cancelled invoice), once authorized and its PDF stored
 - `created_at`, `sent_at`, `resolved_at` (naive UTC)
 
 ---
@@ -288,7 +290,7 @@ Every attempt to issue an invoice through ARCA (Phase 8), written **before** the
 - Unique `uq_arca_access_ticket_service` on `arca_access_ticket` (`environment`, `service`)
 - Unique `uq_fx_reference_quote` on `fx_reference_rate` (`source`, `kind`, `quoted_at`)
 - Unique `uq_invoice_template_active_name` on `invoice_template` (`name`) where `archived_at IS NULL`; `CHECK`s on its type, currency per type, punto de venta, amount, payment days and service period
-- `arca_issuance`: unique `uq_arca_issuance_unresolved` (`environment`, `invoice_type`, `point_of_sale`) where `state` is `pending`, `unknown` or `conflict` (one unresolved issuance blocks its sequence); unique `uq_arca_issuance_authorized_number` (+ `number`) where `state = 'authorized'`; unique `uq_arca_issuance_request_id` (`environment`, `request_id`); unique `invoice_id`; `CHECK`s on state, type, environment, number, `request_id` only and always for E, and `invoice_id` only when authorized
+- `arca_issuance`: unique `uq_arca_issuance_unresolved_kind` (`environment`, `invoice_type`, `point_of_sale`, `document_kind`) where `state` is `pending`, `unknown` or `conflict` (one unresolved issuance blocks its sequence); unique `uq_arca_issuance_authorized_kind_number` (+ `number`) where `state = 'authorized'`; unique `uq_arca_issuance_cancels_issuance` (`cancels_issuance_id`) where `state` is `pending`, `unknown`, `conflict` or `authorized` (one live credit note per invoice); unique `uq_arca_issuance_request_id` (`environment`, `request_id`); unique `invoice_id`; `CHECK`s on state, type, kind, environment, number, `request_id` only and always for E, `cancels_issuance_id` only and always for a credit note (and never itself), and `invoice_id` only when authorized
 - `CHECK` `valid_invoice_arca_environment` on `invoice.arca_environment`
 - Credit notes: unique `uq_invoice_cancels_invoice_id` on `invoice.cancels_invoice_id`; foreign key `fk_invoice_cancels_invoice` (invoice → invoice); `CHECK`s `valid_invoice_document_kind`, `valid_invoice_cancels_kind` (only a credit note has the link) and `valid_invoice_cancels_other` (never itself)
 

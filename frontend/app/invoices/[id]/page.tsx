@@ -365,6 +365,16 @@ function ArcaPanel({ invoice }: { invoice: Invoice }) {
           </div>
         ))}
       </dl>
+      {!isCreditNote(invoice) && invoice.cancelled_by === null && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t pt-4">
+          <p className="max-w-[46ch] text-sm text-muted-foreground">
+            Una factura emitida no se edita ni se borra: se anula con una nota de crédito por el total.
+          </p>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/invoices/issuances/${issuance.id}/cancel`}>Anular con nota de crédito</Link>
+          </Button>
+        </div>
+      )}
     </Panel>
   );
 }

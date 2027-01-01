@@ -78,6 +78,23 @@ export async function apiErrorMessage(response: Response, fallback: string): Pro
   return fallback;
 }
 
+const SERVER_ERROR = 500;
+/** What our API answers when it refuses before doing anything: ARCA failed earlier, or isn't set up. */
+const REFUSED_BEFOREHAND = [502, 503];
+
+/**
+ * True when a failed answer doesn't say whether the request was carried out:
+ * the server broke or timed out somewhere along the way. Our API's own 502 and
+ * 503 carry a `detail` and come before anything is sent; the same codes
+ * without one come from the hosting.
+ */
+export async function outcomeUnknown(response: Response): Promise<boolean> {
+  if (response.status < SERVER_ERROR) return false;
+  if (!REFUSED_BEFOREHAND.includes(response.status)) return true;
+  const body = await response.clone().json().catch(() => null);
+  return typeof body?.detail !== "string";
+}
+
 /**
  * Download an API file response (Excel/ZIP exports) via fetch, so failures
  * show up as inline errors instead of a new tab with raw JSON.

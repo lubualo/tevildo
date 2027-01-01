@@ -71,6 +71,8 @@ class ArcaCredentialsResponse(BaseModel):
 
 class LastNumbersRequest(BaseModel):
     point_of_sale: Annotated[int, Field(ge=1, le=MAX_POINT_OF_SALE)]
+    # Only this type; null asks about all of them
+    invoice_type: InvoiceType | None = None
 
 
 class LastNumberResponse(BaseModel):
@@ -178,6 +180,6 @@ def get_last_numbers(
                 number=result.number,
                 problem=problem_text(result.error) if result.error else None,
             )
-            for result in last_numbers(db, transport, credentials, body.point_of_sale)
+            for result in last_numbers(db, transport, credentials, body.point_of_sale, body.invoice_type)
         ],
     )

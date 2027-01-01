@@ -57,7 +57,7 @@ Migrations never run at function startup. Consequences to keep in mind:
 - **Migrations must stay backward compatible** (MIGRATIONS.md rule 4): the schema is upgraded slightly before the new code goes live, and stays upgraded if a later build step fails or a deployment is rolled back.
 - **Merging to `main` migrates production.** Review a migration before merging the PR that contains it.
 - **Preview builds of unmerged branches migrate the preview database.** If an abandoned branch leaves it at an unknown revision, reset it: empty it as in "Resetting the preview data" below.
-- **Rollback:** Vercel's instant rollback restores code, not schema. To restore data, use Neon's point-in-time restore, or a branch taken before a risky migration.
+- **Rollback:** Vercel's instant rollback restores code, not schema. Before rolling back to a release from before step 8.5's second part (issuing credit notes), settle and complete every credit note in Emisiones: that release would finish one as an invoice. To restore data, use Neon's point-in-time restore, or a branch taken before a risky migration.
 
 ---
 
@@ -291,7 +291,7 @@ Below it, "Últimas facturas en ARCA de prueba" says until when the certificate 
 
 ### Issuing invoices (test environment only)
 
-Facturas → "Emitir factura" (`/api/issuance`) issues Factura E and C in ARCA's test environment from a template: preview, confirm, result. Every attempt and its outcome is in Facturas → "Emisiones". It needs `ARCA_ENABLED` and the certificate; the code refuses ARCA's real environment until Phase 9, so production, which has no certificate, can't issue anything. Each issued invoice is saved locked, with its PDF marked "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", and counts in the totals. If an issue ends without an answer, its sequence stays blocked until "Consultar a ARCA" settles it: never issue the same invoice again from ARCA's website meanwhile.
+Facturas → "Emitir factura" (`/api/issuance`) issues Factura E and C in ARCA's test environment from a template: preview, confirm, result. Every attempt and its outcome is in Facturas → "Emisiones". It needs `ARCA_ENABLED` and the certificate; the code refuses ARCA's real environment until Phase 9, so production, which has no certificate, can't issue anything. Each issued invoice is saved locked, with its PDF marked "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL", and counts in the totals. If an issue ends without an answer, its sequence stays blocked until "Consultar a ARCA" settles it: never issue the same invoice again from ARCA's website meanwhile. An invoice issued this way is cancelled from its page or its issuance ("Anular con nota de crédito"): a nota de crédito for the whole amount, under the same rules and the same test environment.
 
 ### Against the local data: `make verify-prod`
 

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorAlert } from "@/components/error-alert";
 import { TestBadge } from "@/components/invoice-status";
-import { IssuanceStatus } from "@/components/issuance-status";
+import { IssuanceStatus, IssuanceTitle } from "@/components/issuance-status";
 import { Page, PageHeader } from "@/components/page";
 import { loadJson } from "@/lib/api";
 import { formatDate, formatInCurrency } from "@/lib/format";
@@ -56,10 +56,21 @@ function IssuanceRow({ issuance }: { issuance: Issuance }) {
         className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-wash focus-visible:bg-wash focus-visible:outline-none sm:px-5"
       >
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium tabular-nums">
-            Factura {issuance.invoice_type} {issuance.number_text}
+          <p className="text-sm font-medium tabular-nums">
+            <IssuanceTitle issuance={issuance} />
           </p>
           <p className="truncate text-sm text-muted-foreground">{issuance.client_name}</p>
+          {issuance.cancels && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              Anula la factura <span className="whitespace-nowrap">{issuance.cancels.number_text}</span>
+            </p>
+          )}
+          {issuance.credit_note?.state === "authorized" && (
+            <p className="text-sm text-muted-foreground tabular-nums">
+              Anulada por la nota de crédito{" "}
+              <span className="whitespace-nowrap">{issuance.credit_note.number_text}</span>
+            </p>
+          )}
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">{formatDate(issuance.issue_date)}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5 text-right text-sm">
@@ -97,7 +108,7 @@ export default function IssuancesPage() {
       </Link>
       <PageHeader
         title="Emisiones"
-        description="Cada intento de emitir una factura en ARCA y cómo terminó. Las que esperan algo de vos van primero."
+        description="Cada intento de emitir una factura o una nota de crédito en ARCA y cómo terminó. Las que esperan algo de vos van primero."
         actions={loaded && loaded.issuances.length > 0 && <IssueButton />}
       />
       {loaded === null ? (

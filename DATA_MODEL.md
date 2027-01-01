@@ -191,6 +191,8 @@ An invoice issued through ARCA (Phase 8) is created already locked, from what AR
 ### Credit notes are documents, not edits
 A locked invoice is never changed or removed, also when the sale behind it is cancelled. The cancellation is its own document: a nota de crédito, stored as a row of `invoice` with `document_kind = 'credit_note'` and `cancels_invoice_id` pointing at the invoice (one credit note per invoice, in full: same type, same currency, same amount in the document's currency, dated on or after the invoice). It has its own PDF, its own lock and its own FX snapshot, and its amounts are positive: the kind says which way it counts. The invoice stays locked and visible, shown as "Anulada" once its credit note is locked. How the pair counts is in section 7.
 
+A credit note is uploaded as a PDF (made on ARCA's website) or, for an invoice Tevildo issued, issued through ARCA by Tevildo. The second kind is created already locked, like an issued invoice, and copies its invoice's FX snapshot (`fx_rate`, `fx_date`, `fx_source = ARCA`): ARCA requires the invoice's own rate on its credit note. Its `arca_issuance` row points at the invoice's (`cancels_issuance_id`), so both documents and their link can be explained from what was sent.
+
 ---
 
 ## 7. Monotributo windows (derived, never stored)

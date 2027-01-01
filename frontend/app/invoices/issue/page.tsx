@@ -3,7 +3,7 @@
 import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, FileStack, Loader2, Plus, TriangleAlert } from "lucide-react";
+import { ChevronLeft, FileStack, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -19,10 +19,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ArcaStatus } from "@/components/arca-status";
 import { ErrorAlert } from "@/components/error-alert";
-import { InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
+import { Blockers, FieldHint, InvoiceSheet, MonotributoCheck, categoryChange } from "@/components/issue-preview";
 import { Page, PageHeader, Panel } from "@/components/page";
-import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
+import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson, outcomeUnknown } from "@/lib/api";
 import { argentinaToday, formatArs, formatDate, formatInCurrency, formatRate } from "@/lib/format";
 import { issuanceSchema, issuePreviewSchema, parseAmount, type IssuePreview } from "@/lib/schemas/issuance";
 import { templateListSchema, type InvoiceTemplate } from "@/lib/schemas/templates";
@@ -30,6 +31,8 @@ import { templateListSchema, type InvoiceTemplate } from "@/lib/schemas/template
 const LOAD_FAILED = "No se pudieron cargar las plantillas";
 const PREVIEW_FAILED = "No se pudo armar la vista previa";
 const ISSUE_FAILED = "No se pudo emitir la factura";
+const UNANSWERED =
+  "No llegó la respuesta del servidor, y puede que la factura se haya enviado igual. Antes de volver a intentar, fijate en Emisiones qué pasó con ella.";
 const HTTP_CONFLICT = 409;
 
 const CURRENCY_NAMES: Record<InvoiceTemplate["currency"], string> = { USD: "en dólares", ARS: "en pesos" };
@@ -90,54 +93,6 @@ function NoTemplates() {
           Nueva plantilla
         </Link>
       </Button>
-    </div>
-  );
-}
-
-function FieldHint({ id, error, children }: { id: string; error?: string; children?: React.ReactNode }) {
-  if (error) {
-    return (
-      <p id={id} className="text-[13px] text-destructive">
-        {error}
-      </p>
-    );
-  }
-  return children ? (
-    <p id={id} className="text-[13px] text-muted-foreground">
-      {children}
-    </p>
-  ) : null;
-}
-
-/** What stops this invoice from being issued, with where to fix it. */
-function Blockers({ preview }: { preview: IssuePreview }) {
-  if (preview.missing_issuer_fields.length === 0 && !preview.blocked_by) return null;
-  return (
-    <div
-      role="status"
-      className="flex items-start gap-3 rounded-md border border-status-warning/30 bg-status-warning-tint px-4 py-3 text-sm text-status-warning"
-    >
-      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <div className="space-y-2">
-        {preview.missing_issuer_fields.length > 0 && (
-          <p>
-            Faltan datos tuyos que la factura tiene que mostrar: {preview.missing_issuer_fields.join(", ")}.{" "}
-            <Link href="/settings" className="font-medium underline underline-offset-4">
-              Completalos en Ajustes
-            </Link>
-            .
-          </p>
-        )}
-        {preview.blocked_by && (
-          <p>
-            Hay una emisión sin resolver en este punto de venta. Hasta resolverla no se puede emitir otra factura{" "}
-            {preview.invoice_type} ahí.{" "}
-            <Link href={`/invoices/issuances/${preview.blocked_by}`} className="font-medium underline underline-offset-4">
-              Ver la emisión
-            </Link>
-          </p>
-        )}
-      </div>
     </div>
   );
 }
@@ -384,12 +339,7 @@ export default function IssueInvoicePage({ searchParams }: { searchParams: Promi
       // to ARCA. Never retried from here; Emisiones shows what happened.
       setSending(false);
       setConfirming(false);
-      showResult({
-        kind: "error",
-        unanswered: true,
-        message:
-          "No llegó la respuesta del servidor, y puede que la factura se haya enviado igual. Antes de volver a intentar, fijate en Emisiones qué pasó con ella.",
-      });
+      showResult({ kind: "error", unanswered: true, message: UNANSWERED });
       return;
     }
     const parsed = response.ok ? issuanceSchema.safeParse(await response.json().catch(() => null)) : null;
@@ -400,8 +350,9 @@ export default function IssueInvoicePage({ searchParams }: { searchParams: Promi
     }
     setSending(false);
     setConfirming(false);
-    if (response.ok) {
-      showResult({ kind: "error", unanswered: true, message: `${ISSUE_FAILED}. Fijate en Emisiones qué pasó con ella.` });
+    // An answer that can't be read, or a server that broke on the way: ARCA may have it
+    if (response.ok || (await outcomeUnknown(response))) {
+      showResult({ kind: "error", unanswered: true, message: UNANSWERED });
       return;
     }
     const message = await apiErrorMessage(response, ISSUE_FAILED);
@@ -461,6 +412,14 @@ export default function IssueInvoicePage({ searchParams }: { searchParams: Promi
                     {template &&
                       `Factura ${template.invoice_type}, punto de venta ${template.point_of_sale}, ${CURRENCY_NAMES[template.currency]}.`}
                   </FieldHint>
+                  {/* The preview asks ARCA the same: once there is one, it is the answer */}
+                  {template && result.kind === "idle" && (
+                    <ArcaStatus
+                      key={`${template.invoice_type}-${template.point_of_sale}`}
+                      invoiceType={template.invoice_type}
+                      pointOfSale={template.point_of_sale}
+                    />
+                  )}
                 </div>
 
                 <div className="flex flex-col gap-1.5">

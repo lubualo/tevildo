@@ -188,14 +188,23 @@ def fex_authorize_answer(
 def fex_cmp_answer(
     request_id: int, number: int, total: str, rate: str, date: str = "20261218", cae: str = CAE,
     point_of_sale: int = 4, client: str = "Acme Inc.", tax_id: str = "12-3456789",
+    voucher_type: int = 19, cancels: tuple[int, int, int] | None = None,
 ) -> tuple[int, str]:
-    """As homologación answers (2026-12-31): the client as it was sent, amounts without trailing zeros."""
+    """
+    As homologación answers (2026-12-31): the client as it was sent, amounts without trailing zeros.
+    `cancels` (type, punto de venta, number): the invoice a credit note (voucher_type 21) names.
+    """
+    associated = (
+        f"<Cmps_asoc><Cmp_asoc><Cbte_tipo>{cancels[0]}</Cbte_tipo><Cbte_punto_vta>{cancels[1]}</Cbte_punto_vta>"
+        f"<Cbte_nro>{cancels[2]}</Cbte_nro><Cbte_cuit>{CUIT}</Cbte_cuit></Cmp_asoc></Cmps_asoc>"
+        if cancels else ""
+    )
     return _fex("FEXGetCMP", (
-        f"<FEXResultGet><Id>{request_id}</Id><Fecha_cbte>{date}</Fecha_cbte><Cbte_tipo>19</Cbte_tipo>"
+        f"<FEXResultGet><Id>{request_id}</Id><Fecha_cbte>{date}</Fecha_cbte><Cbte_tipo>{voucher_type}</Cbte_tipo>"
         f"<Punto_vta>{point_of_sale}</Punto_vta><Cbte_nro>{number}</Cbte_nro><Tipo_expo>2</Tipo_expo>"
         f"<Dst_cmp>212</Dst_cmp><Cliente>{client}</Cliente><Cuit_pais_cliente>0</Cuit_pais_cliente>"
         f"<Id_impositivo>{tax_id}</Id_impositivo><Moneda_Id>DOL</Moneda_Id>"
-        f"<Moneda_ctz>{rate}</Moneda_ctz><Imp_total>{total}</Imp_total><Idioma_cbte>2</Idioma_cbte>"
+        f"<Moneda_ctz>{rate}</Moneda_ctz><Imp_total>{total}</Imp_total>{associated}<Idioma_cbte>2</Idioma_cbte>"
         f"<Fch_venc_Cae>{CAE_DUE}</Fch_venc_Cae><Cae>{cae}</Cae><Resultado>A</Resultado></FEXResultGet>"
     ))
 
@@ -245,7 +254,14 @@ def fe_refused_answer(code: int, message: str) -> tuple[int, str]:
 def fe_consult_answer(
     number: int, total: str, doc_number: int = 20111111112, date: str = "20261218",
     service_from: str = "20261101", service_to: str = "20261130", cae: str = CAE, point_of_sale: int = 3,
+    voucher_type: int = 11, cancels: tuple[int, int, int] | None = None,
 ) -> tuple[int, str]:
+    """`cancels` (type, punto de venta, number): the invoice a credit note (voucher_type 13) names."""
+    associated = (
+        f"<CbtesAsoc><CbteAsoc><Tipo>{cancels[0]}</Tipo><PtoVta>{cancels[1]}</PtoVta><Nro>{cancels[2]}</Nro>"
+        f"<Cuit>{CUIT}</Cuit><CbteFch>20261218</CbteFch></CbteAsoc></CbtesAsoc>"
+        if cancels else ""
+    )
     return 200, soap(
         f'<FECompConsultarResponse xmlns="{_FEV1}"><FECompConsultarResult><ResultGet>'
         f"<Concepto>2</Concepto><DocTipo>80</DocTipo><DocNro>{doc_number}</DocNro>"
@@ -253,9 +269,9 @@ def fe_consult_answer(
         f"<ImpTotal>{total}</ImpTotal><ImpTotConc>0</ImpTotConc><ImpNeto>{total}</ImpNeto><ImpOpEx>0</ImpOpEx>"
         f"<ImpTrib>0</ImpTrib><ImpIVA>0</ImpIVA><FchServDesde>{service_from}</FchServDesde>"
         f"<FchServHasta>{service_to}</FchServHasta><FchVtoPago>20261228</FchVtoPago><MonId>PES</MonId>"
-        f"<MonCotiz>1</MonCotiz><Resultado>A</Resultado><CodAutorizacion>{cae}</CodAutorizacion>"
+        f"<MonCotiz>1</MonCotiz>{associated}<Resultado>A</Resultado><CodAutorizacion>{cae}</CodAutorizacion>"
         f"<EmisionTipo>CAE</EmisionTipo><FchVto>{CAE_DUE}</FchVto><FchProceso>20261218120000</FchProceso>"
-        f"<PtoVta>{point_of_sale}</PtoVta><CbteTipo>11</CbteTipo>"
+        f"<PtoVta>{point_of_sale}</PtoVta><CbteTipo>{voucher_type}</CbteTipo>"
         "</ResultGet></FECompConsultarResult></FECompConsultarResponse>"
     )
 

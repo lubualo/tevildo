@@ -687,7 +687,7 @@ def test_the_pdf_is_rebuilt_identically_and_an_earlier_copy_is_kept(db_session, 
     issued = issue(db_session, arca, storage, factura_c, clock)
     stored = db_session.get(StoredFile, db_session.get(Invoice, issued.invoice_id).stored_file_id)
     assert stored.relative_path == f"invoices/2026/12/{issued.id}.pdf"
-    assert render_invoice(service._printed_document(issued)) == read_verified(storage, stored)
+    assert render_invoice(service.printed_document(issued)) == read_verified(storage, stored)
 
 
 # --- Production is refused -----------------------------------------------------------------

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronLeft, CircleCheck, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
+import { Ban, ChevronLeft, CircleCheck, ExternalLink, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -20,11 +20,17 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ErrorAlert } from "@/components/error-alert";
 import { TestBadge } from "@/components/invoice-status";
-import { IssuanceStatus } from "@/components/issuance-status";
+import { IssuanceStatus, IssuanceTitle } from "@/components/issuance-status";
 import { Page, Panel } from "@/components/page";
 import { NETWORK_ERROR, apiErrorMessage, apiFetch, loadJson } from "@/lib/api";
 import { formatArs, formatDate, formatDateTime, formatInCurrency, formatRate } from "@/lib/format";
-import { MIN_NOTE_LENGTH, isTest, issuanceSchema, type Issuance } from "@/lib/schemas/issuance";
+import {
+  DOCUMENT_NOUNS,
+  MIN_NOTE_LENGTH,
+  isTest,
+  issuanceSchema,
+  type Issuance,
+} from "@/lib/schemas/issuance";
 import { cn } from "@/lib/utils";
 
 const LOAD_FAILED = "No se pudo cargar la emisión";
@@ -68,6 +74,13 @@ function useSecondsUntil(iso: string | null): number {
   return iso ? Math.max(0, Math.ceil((new Date(iso).getTime() - now) / MS_PER_SECOND)) : 0;
 }
 
+/** "factura" or "nota de crédito": both feminine, so the words around them stay the same. */
+function noun(issuance: Issuance): string {
+  return DOCUMENT_NOUNS[issuance.document_kind];
+}
+
+const TEXT_LINK = "font-medium text-celeste underline underline-offset-4 hover:text-foreground";
+
 function countdown(seconds: number): string {
   return `${Math.floor(seconds / SECONDS_PER_MINUTE)}:${String(seconds % SECONDS_PER_MINUTE).padStart(2, "0")}`;
 }
@@ -99,13 +112,71 @@ function Outcome({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** Starting over is a person's decision, through the preview again: nothing is resent from here. */
 function IssueAgain({ issuance }: { issuance: Issuance }) {
+  const href = issuance.cancels
+    ? `/invoices/issuances/${issuance.cancels.issuance_id}/cancel`
+    : issuance.template_id
+      ? `/invoices/issue?template=${issuance.template_id}`
+      : "/invoices/issue";
   return (
     <Button asChild variant="outline" className="mt-5">
-      <Link href={issuance.template_id ? `/invoices/issue?template=${issuance.template_id}` : "/invoices/issue"}>
-        Emitir de nuevo
-      </Link>
+      <Link href={href}>Emitir de nuevo</Link>
     </Button>
+  );
+}
+
+/** A credit note names its invoice; an invoice names the credit note that cancels it, or offers to cancel. */
+function Cancellation({ issuance }: { issuance: Issuance }) {
+  const { cancels, credit_note: creditNote } = issuance;
+  if (cancels) {
+    const invoice = `Factura ${issuance.invoice_type} ${cancels.number_text}`;
+    return (
+      <p className="mt-4 max-w-[62ch] text-sm" data-testid="cancellation">
+        {issuance.state === "authorized" ? "Anula la " : "Es para anular la "}
+        <Link href={`/invoices/issuances/${cancels.issuance_id}`} className={cn(TEXT_LINK, "tabular-nums")}>
+          {invoice}
+        </Link>{" "}
+        del {formatDate(cancels.issue_date)}
+        {issuance.state === "authorized"
+          ? ": esa factura deja de sumar en los períodos que incluyen también esta nota de crédito."
+          : issuance.unresolved
+            ? ". Esa factura sigue vigente hasta saber qué pasó con esta nota de crédito."
+            : ". Esa factura sigue vigente."}
+      </p>
+    );
+  }
+  if (creditNote) {
+    const link = (
+      <Link href={`/invoices/issuances/${creditNote.issuance_id}`} className={cn(TEXT_LINK, "tabular-nums")}>
+        nota de crédito {creditNote.number_text}
+      </Link>
+    );
+    return (
+      <p className="mt-6 flex max-w-[62ch] items-start gap-2 border-t pt-4 text-sm" data-testid="cancellation">
+        <Ban className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <span>
+          {creditNote.state === "authorized" ? (
+            <>
+              <span className="font-medium">Anulada</span> por la {link}.
+            </>
+          ) : (
+            <>Tiene la {link} sin resolver: hasta saber qué pasó con ella, la factura sigue vigente.</>
+          )}
+        </span>
+      </p>
+    );
+  }
+  if (!issuance.cancellable) return null;
+  return (
+    <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t pt-4" data-testid="cancellation">
+      <p className="max-w-[46ch] text-sm text-muted-foreground">
+        Una factura emitida no se edita ni se borra: se anula con una nota de crédito por el total.
+      </p>
+      <Button asChild variant="outline" size="sm">
+        <Link href={`/invoices/issuances/${issuance.id}/cancel`}>Anular con nota de crédito</Link>
+      </Button>
+    </div>
   );
 }
 
@@ -140,7 +211,7 @@ function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: 
       <div className="mt-6 border-t pt-4" data-testid="verification">
         <p className="text-sm font-medium">Sin verificar en ARCA</p>
         <p className="mt-1 mb-3 max-w-[62ch] text-sm text-muted-foreground">
-          Todavía no se le pidió a ARCA que muestre esta factura para compararla con la que enviaste.
+          Todavía no se le pidió a ARCA que muestre esta {noun(issuance)} para compararla con la que enviaste.
         </p>
         <VerifyButton busy={busy} onVerify={onVerify} again={false} />
       </div>
@@ -156,7 +227,7 @@ function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: 
               <span className="font-medium">Verificada en ARCA</span>
               <span className="text-muted-foreground">
                 {" "}
-                el {formatDateTime(check.checked_at)}: tiene la misma factura que enviaste.
+                el {formatDateTime(check.checked_at)}: tiene la misma {noun(issuance)} que enviaste.
               </span>
             </span>
           </p>
@@ -171,8 +242,9 @@ function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: 
       <div className="mt-6 border-t pt-4" data-testid="verification">
         <p className="text-sm font-medium">No se pudo verificar en ARCA</p>
         <p className="mt-1 mb-3 max-w-[62ch] text-sm text-muted-foreground">
-          ARCA no respondió cuando se le pidió la factura para compararla ({formatDateTime(check.checked_at)}). La
-          factura vale igual: ya la autorizó. Podés pedírsela de nuevo cuando quieras.
+          ARCA no respondió cuando se le pidió la {noun(issuance)} para compararla (
+          {formatDateTime(check.checked_at)}). La {noun(issuance)} vale igual: ya la autorizó. Podés pedírsela de
+          nuevo cuando quieras.
         </p>
         <VerifyButton busy={busy} onVerify={onVerify} again />
       </div>
@@ -186,11 +258,11 @@ function Verification({ issuance, busy, onVerify }: { issuance: Issuance; busy: 
     >
       <p className="flex items-start gap-2 text-sm font-medium text-status-warning">
         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        {check.found ? "ARCA tiene datos distintos de los que enviaste" : "ARCA no muestra esta factura"}
+        {check.found ? "ARCA tiene datos distintos de los que enviaste" : `ARCA no muestra esta ${noun(issuance)}`}
       </p>
       <p className="mt-1 max-w-[62ch] text-sm">
         {check.found
-          ? "La factura está autorizada, pero lo que ARCA guarda no coincide con lo que Tevildo envió. Nada cambió acá: revisala en ARCA antes de usarla."
+          ? `La ${noun(issuance)} está autorizada, pero lo que ARCA guarda no coincide con lo que Tevildo envió. Nada cambió acá: revisala en ARCA antes de usarla.`
           : "ARCA la autorizó, pero al pedírsela no la encontró. Nada cambió acá: revisala en ARCA antes de usarla."}{" "}
         Consultado el {formatDateTime(check.checked_at)}.
       </p>
@@ -246,7 +318,13 @@ function Authorized({
   onVerify: () => void;
 }) {
   return (
-    <Outcome title={issuance.pdf_missing ? "ARCA la autorizó, pero falta guardar la factura" : "ARCA autorizó la factura"}>
+    <Outcome
+      title={
+        issuance.pdf_missing
+          ? `ARCA la autorizó, pero falta guardar la ${noun(issuance)}`
+          : `ARCA autorizó la ${noun(issuance)}`
+      }
+    >
       <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-4">
         <div>
           <dt className="text-[13px] text-muted-foreground">CAE</dt>
@@ -262,8 +340,9 @@ function Authorized({
       {issuance.pdf_missing ? (
         <>
           <p className="mt-4 max-w-[62ch] text-sm text-muted-foreground">
-            La factura existe en ARCA con ese CAE. Lo que falló fue guardar su PDF y sumarla a tus facturas:
-            completalo acá, sin volver a pedirle nada a ARCA.
+            {issuance.cancels
+              ? "La nota de crédito existe en ARCA con ese CAE. Lo que falló fue guardar su PDF y marcar la factura como anulada: completalo acá, sin volver a pedirle nada a ARCA."
+              : "La factura existe en ARCA con ese CAE. Lo que falló fue guardar su PDF y sumarla a tus facturas: completalo acá, sin volver a pedirle nada a ARCA."}
           </p>
           <Button type="button" className="mt-5" onClick={onComplete} disabled={busy}>
             {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
@@ -274,7 +353,7 @@ function Authorized({
         issuance.invoice_id && (
           <div className="mt-5 flex flex-wrap gap-2">
             <Button asChild>
-              <Link href={`/invoices/${issuance.invoice_id}`}>Ver la factura</Link>
+              <Link href={`/invoices/${issuance.invoice_id}`}>Ver la {noun(issuance)}</Link>
             </Button>
             <Button asChild variant="outline">
               <a href={`/api/invoices/${issuance.invoice_id}/pdf`} target="_blank" rel="noopener noreferrer">
@@ -285,15 +364,17 @@ function Authorized({
           </div>
         )
       )}
+      {issuance.cancels && <Cancellation issuance={issuance} />}
       <Observations issuance={issuance} />
       <Verification issuance={issuance} busy={busy} onVerify={onVerify} />
+      {!issuance.cancels && <Cancellation issuance={issuance} />}
     </Outcome>
   );
 }
 
 function Rejected({ issuance }: { issuance: Issuance }) {
   return (
-    <Outcome title="ARCA rechazó la factura">
+    <Outcome title={`ARCA rechazó la ${noun(issuance)}`}>
       <p className="mt-3 max-w-[62ch] text-sm break-words">
         {issuance.error_message ?? "ARCA no dijo por qué."}
         {issuance.error_code && <span className="text-muted-foreground tabular-nums"> (código {issuance.error_code})</span>}
@@ -301,6 +382,7 @@ function Rejected({ issuance }: { issuance: Issuance }) {
       <p className="mt-2 max-w-[62ch] text-sm text-muted-foreground">
         No se emitió nada: el número {issuance.number_text} quedó libre.
       </p>
+      <Cancellation issuance={issuance} />
       <Observations issuance={issuance} />
       <IssueAgain issuance={issuance} />
     </Outcome>
@@ -309,10 +391,11 @@ function Rejected({ issuance }: { issuance: Issuance }) {
 
 function NotIssued({ issuance }: { issuance: Issuance }) {
   return (
-    <Outcome title="La factura no se emitió">
+    <Outcome title={`La ${noun(issuance)} no se emitió`}>
       <p className="mt-3 max-w-[62ch] text-sm break-words">
         {issuance.error_message ?? `El número ${issuance.number_text} quedó libre.`}
       </p>
+      <Cancellation issuance={issuance} />
       {issuance.resolution_note && (
         <p className="mt-3 max-w-[62ch] border-l-2 border-rule pl-3 text-sm break-words text-muted-foreground">
           Tu nota al descartarla: {issuance.resolution_note}
@@ -335,8 +418,9 @@ function Unknown({ issuance, busy, onResolve }: { issuance: Issuance; busy: bool
         <p className="mt-2 max-w-[62ch] text-sm break-words text-muted-foreground">Qué pasó: {issuance.error_message}</p>
       )}
       <p className="mt-2 max-w-[62ch] text-sm font-medium">
-        Mientras tanto no emitas esta factura desde la página de ARCA: podría quedar duplicada.
+        Mientras tanto no emitas esta {noun(issuance)} desde la página de ARCA: podría quedar duplicada.
       </p>
+      <Cancellation issuance={issuance} />
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button type="button" onClick={onResolve} disabled={busy || seconds > 0}>
           {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
@@ -370,6 +454,7 @@ const COMPARED_LABELS: Record<string, string> = {
   client_tax_id: "ID impositivo",
   country: "País (código de ARCA)",
   cae: "CAE",
+  cancels: "Comprobante que anula (tipo-punto de venta-número)",
 };
 
 /** ARCA's codes in the compared fields, in words (the code stays visible). */
@@ -387,12 +472,12 @@ function compared(value: string | undefined): string {
   return ISO_DATE.test(value) ? formatDate(value) : (COMPARED_CODES[value] ?? value);
 }
 
-function Comparison({ conflict }: { conflict: NonNullable<Issuance["conflict"]> }) {
+function Comparison({ conflict, noun: name }: { conflict: NonNullable<Issuance["conflict"]>; noun: string }) {
   const { sent, found } = conflict;
   if (found === null) {
     return (
       <p className="mt-3 max-w-[62ch] text-sm">
-        ARCA ya usó ese número (el último autorizado es el {conflict.last_number}), pero no tiene una factura con él
+        ARCA ya usó ese número (el último autorizado es el {conflict.last_number}), pero no tiene una {name} con él
         para mostrar.
       </p>
     );
@@ -468,7 +553,8 @@ function DismissDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>¿Descartar esta emisión?</AlertDialogTitle>
           <AlertDialogDescription>
-            Hacelo solo si confirmaste que lo que ARCA tiene con el número {issuance.number_text} no es esta factura.
+            Hacelo solo si confirmaste que lo que ARCA tiene con el número {issuance.number_text} no es esta{" "}
+            {noun(issuance)}.
             La emisión queda como no emitida, el punto de venta se libera para emitir de nuevo y tu nota queda
             guardada. No se le envía nada a ARCA.
           </AlertDialogDescription>
@@ -525,16 +611,18 @@ function Conflict({
       </p>
       {issuance.conflict && (
         <>
-          <Comparison conflict={issuance.conflict} />
+          <Comparison conflict={issuance.conflict} noun={noun(issuance)} />
           <p className="mt-2 text-[13px] text-muted-foreground">
             Consultado el {formatDateTime(issuance.conflict.asked_at)}.
           </p>
         </>
       )}
       <p className="mt-4 max-w-[62ch] text-sm text-muted-foreground">
-        Mientras siga así no se puede emitir otra factura {issuance.invoice_type} en el punto de venta{" "}
-        {issuance.point_of_sale}. Si ya lo revisaste en la página de ARCA y esa factura no es la tuya, descartala.
+        Mientras siga así no se puede emitir otra {noun(issuance)} {issuance.invoice_type} en el punto de venta{" "}
+        {issuance.point_of_sale}. Si ya lo revisaste en la página de ARCA y esa {noun(issuance)} no es la tuya,
+        descartala.
       </p>
+      <Cancellation issuance={issuance} />
       <div className="mt-5 flex flex-wrap gap-2">
         <Button type="button" onClick={onResolve} disabled={busy || seconds > 0}>
           {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
@@ -550,13 +638,16 @@ function Conflict({
 
 function SentSummary({ issuance }: { issuance: Issuance }) {
   const rows: [string, string][] = [
+    ...(issuance.cancels
+      ? ([["Anula", `Factura ${issuance.invoice_type} ${issuance.cancels.number_text}`]] as [string, string][])
+      : []),
     ["Cliente", issuance.client_name],
     ["Fecha", formatDate(issuance.issue_date)],
     ["Punto de venta", String(issuance.point_of_sale)],
     ["Total", formatInCurrency(issuance.total, issuance.currency)],
     ...(issuance.currency !== "ARS"
       ? ([
-          ["Cotización de ARCA", formatRate(issuance.rate)],
+          [issuance.cancels ? "Cotización de la factura" : "Cotización de ARCA", formatRate(issuance.rate)],
           ["Total en pesos", formatArs(issuance.total_ars)],
         ] as [string, string][])
       : []),
@@ -580,10 +671,11 @@ function SentSummary({ issuance }: { issuance: Issuance }) {
   );
 }
 
-const RESOLVED_TOASTS: Partial<Record<Issuance["state"], string>> = {
-  authorized: "ARCA autorizó la factura",
-  not_issued: "ARCA no tiene la factura: el número quedó libre",
-};
+function resolvedToast(issuance: Issuance): string | null {
+  if (issuance.state === "authorized") return `ARCA autorizó la ${noun(issuance)}`;
+  if (issuance.state === "not_issued") return `ARCA no tiene la ${noun(issuance)}: el número quedó libre`;
+  return null;
+}
 
 export default function IssuancePage() {
   const id = useParams().id as string;
@@ -623,14 +715,14 @@ export default function IssuancePage() {
   const handleResolve = async () => {
     const result = await run("resolve", "No se pudo consultar a ARCA");
     if (result.error) setActionError(result.error);
-    const message = result.issuance && RESOLVED_TOASTS[result.issuance.state];
+    const message = result.issuance && resolvedToast(result.issuance);
     if (message) toast(message);
   };
 
   const handleComplete = async () => {
-    const result = await run("complete", "No se pudo completar la factura");
+    const result = await run("complete", "No se pudo completar la emisión");
     if (result.error) setActionError(result.error);
-    else toast("Factura guardada");
+    else toast(result.issuance?.cancels ? "Nota de crédito guardada" : "Factura guardada");
   };
 
   const handleVerify = async () => {
@@ -686,7 +778,7 @@ export default function IssuancePage() {
       </Link>
       <div className="mb-6">
         <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight tabular-nums">
-          Factura {issuance.invoice_type} {issuance.number_text}
+          <IssuanceTitle issuance={issuance} />
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <IssuanceStatus issuance={issuance} />

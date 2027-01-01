@@ -1,7 +1,8 @@
 """
-The PDF of an invoice Tevildo issued through ARCA: what ARCA's own shows, in the
-same places (letter box with the type code, issuer, client, item, totals, CAE
-and QR), set as grey labels over their values with rules between the blocks.
+The PDF of an invoice or a credit note Tevildo issued through ARCA: what ARCA's
+own shows, in the same places (letter box with the type code, issuer, client,
+item, totals, CAE and QR), set as grey labels over their values with rules
+between the blocks. A credit note also names the invoice it cancels.
 
 Deterministic: the same document always gives the same bytes (reportlab's
 invariant mode), so the PDF can be rebuilt from what was stored.
@@ -30,10 +31,13 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+from app.models.invoice import CREDIT_NOTE, INVOICE
+
 QR_URL = "https://www.arca.gob.ar/fe/qr/"
 QR_VERSION = 1
 CAE_AUTHORIZATION = "E"  # tipoCodAut: "E" for a CAE, "A" for a CAEA
-INVOICE_CODES = {"E": 19, "C": 11}  # ARCA's tipo de comprobante
+# ARCA's tipo de comprobante, by invoice type and kind of document
+VOUCHER_CODES = {("E", INVOICE): 19, ("C", INVOICE): 11, ("E", CREDIT_NOTE): 21, ("C", CREDIT_NOTE): 13}
 ARCA_CURRENCIES = {"USD": "DOL", "ARS": "PES"}
 ENGLISH = 2  # Idioma_cbte
 TEST_LEGEND = "COMPROBANTE DE PRUEBA – SIN VALIDEZ FISCAL"
@@ -64,6 +68,8 @@ CLIENT_SPLIT = 300  # where the second column of the client block starts
 DESCRIPTION_WIDTH = 260
 TOTALS_WIDTH = 200
 QR_SIZE = 96
+FOOTER_TOP = MARGIN + QR_SIZE + 12  # the rule above ARCA's authorization
+FOOTER_GAP = 6  # what the last line of the totals keeps from it
 
 INK = Color(0.07, 0.07, 0.07)
 GREY = Color(0.37, 0.37, 0.37)
@@ -82,6 +88,7 @@ _SPANISH = {
     "unit_price": "Precio unit.", "subtotal": "Subtotal", "units": "unidades", "total": "Importe total",
     "currency": "Moneda", "rate": "Tipo de cambio", "same_currency": "Se cancela en la misma moneda extranjera: Sí",
     "notes": "Observaciones", "cae": "CAE N°", "cae_due": "Fecha de vto. de CAE", "authorized": "Comprobante autorizado",
+    "credit_note": "NOTA DE CRÉDITO", "cancels": "Comprobante que anula", "cancelled": "Factura {type} {number} del {date}",
 }
 _ENGLISH = {
     **_SPANISH,
@@ -93,7 +100,10 @@ _ENGLISH = {
     "unit": "Unit", "unit_price": "Unit price", "units": "units", "total": "Total", "currency": "Currency",
     "rate": "Exchange rate", "same_currency": "Paid in the same foreign currency: Yes", "notes": "Notes",
     "cae": "CAE No.", "cae_due": "CAE due date", "authorized": "Authorized invoice",
+    "credit_note": "CREDIT NOTE", "cancels": "Cancels", "cancelled": "Invoice {type} {number} dated {date}",
 }
+# Spanish names both documents "comprobante"; English has to say which one it is
+_ENGLISH_CREDIT_NOTE = {**_ENGLISH, "number": "Credit note No.", "authorized": "Authorized credit note"}
 
 
 @dataclass(frozen=True)
@@ -119,7 +129,7 @@ class InvoiceDocument:
     description: str
     service_from: date
     service_to: date
-    payment_due: date
+    payment_due: date | None  # None: a credit note E has no payment date (WSFEXv1 1673)
     currency: str  # "USD" | "ARS"
     total: Decimal
     rate: Decimal  # pesos per unit of `currency`; 1 for pesos
@@ -130,6 +140,18 @@ class InvoiceDocument:
     cae_due_date: date
     qr_doc_type: int | None  # tipoDocRec, when the client has an Argentine document
     qr_doc_number: int | None
+    # The three below have defaults: invoices stored before credit notes existed lack them
+    document_kind: str = INVOICE  # "invoice" | "credit_note"
+    cancels_number: str | None = None  # credit note: the invoice it cancels, "00004-00000001"
+    cancels_date: date | None = None
+
+    @property
+    def voucher_code(self) -> int:
+        return VOUCHER_CODES[(self.invoice_type, self.document_kind)]
+
+    @property
+    def is_credit_note(self) -> bool:
+        return self.document_kind == CREDIT_NOTE
 
 
 def _plain(value: Decimal) -> str:
@@ -144,7 +166,7 @@ def qr_payload(doc: InvoiceDocument) -> str:
         ("fecha", json.dumps(doc.issue_date.isoformat())),
         ("cuit", str(int(doc.issuer_cuit))),
         ("ptoVta", str(doc.point_of_sale)),
-        ("tipoCmp", str(INVOICE_CODES[doc.invoice_type])),
+        ("tipoCmp", str(doc.voucher_code)),
         ("nroCmp", str(doc.number)),
         ("importe", _plain(doc.total)),
         ("moneda", json.dumps(ARCA_CURRENCIES[doc.currency])),
@@ -249,7 +271,7 @@ def _header(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, 
     left_bottom = page.pair(MARGIN, y - PAIR_STEP, words["iva"], ISSUER_IVA_CONDITION, side_width)
 
     x = middle + LETTER_BOX / 2 + 20
-    page.text(x, top - 13, words["invoice"], 16, SEMIBOLD)
+    page.text(x, top - 13, words["credit_note" if doc.is_credit_note else "invoice"], 16, SEMIBOLD)
     y = top - 33
     point_of_sale, number = f"{doc.point_of_sale:05d}", f"{doc.number:08d}"
     page.pair(x, y, words["point_of_sale"], point_of_sale, side_width, 12, SEMIBOLD)
@@ -271,19 +293,26 @@ def _header(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, 
     canvas.setFont(SEMIBOLD, 26)
     canvas.drawCentredString(middle, top - 27, doc.invoice_type)
     canvas.setFont(REGULAR, 8)
-    canvas.drawCentredString(middle, top - 40, f"{words['code']} {INVOICE_CODES[doc.invoice_type]:03d}")
+    canvas.drawCentredString(middle, top - 40, f"{words['code']} {doc.voucher_code:03d}")
     page.rule(MARGIN, PAGE_WIDTH - MARGIN, bottom, RULE, INK)
     return bottom
 
 
 def _period(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float) -> float:
-    """Service period and payment due date, side by side; returns the rule below."""
+    """
+    Service period and payment due date, side by side; returns the rule below.
+    A credit note says first which invoice it cancels.
+    """
     x, y = MARGIN, top - 17
-    for label, value in (
-        (words["period_from"], day(doc.service_from)),
-        (words["period_to"], day(doc.service_to)),
-        (words["payment_due"], day(doc.payment_due)),
-    ):
+    if doc.cancels_number and doc.cancels_date:
+        cancelled = words["cancelled"].format(
+            type=doc.invoice_type, number=doc.cancels_number, date=day(doc.cancels_date),
+        )
+        y = page.pair(x, y, words["cancels"], cancelled, CONTENT_WIDTH, font=SEMIBOLD) - PAIR_STEP
+    pairs = [(words["period_from"], day(doc.service_from)), (words["period_to"], day(doc.service_to))]
+    if doc.payment_due:
+        pairs.append((words["payment_due"], day(doc.payment_due)))
+    for label, value in pairs:
         page.pair(x, y, label, value, CONTENT_WIDTH)
         x += max(stringWidth(label, REGULAR, LABEL_SIZE), stringWidth(value, REGULAR, TEXT_SIZE)) + 32
     bottom = y - TEXT_SIZE - LABEL_GAP - 11
@@ -354,9 +383,12 @@ def _totals(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float
         left = page.rows(MARGIN, y, [
             (words["currency"], "USD – Dólar estadounidense"), (words["rate"], rate_text(doc.rate)),
         ], width)
-        left = page.lines(MARGIN, left - 17, words["same_currency"], width)
+        if not doc.is_credit_note:  # a credit note doesn't declare it (WSFEXv1 1605)
+            left = page.lines(MARGIN, left - 17, words["same_currency"], width) - 16
+        else:
+            left -= 17
         left = page.lines(
-            MARGIN, left - 16,
+            MARGIN, left,
             "El total de este comprobante expresado en moneda de curso legal – Pesos argentinos – considerándose "
             f"un tipo de cambio consignado de {rate_text(doc.rate)} asciende a: $ {money(doc.total_ars)}",
             width, LABEL_SIZE, color=GREY,
@@ -370,7 +402,7 @@ def _totals(page: _Page, doc: InvoiceDocument, words: dict[str, str], top: float
 def _footer(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, str]) -> None:
     """ARCA's authorization, at the foot of the page: the QR, the CAE and its due date."""
     right_edge = PAGE_WIDTH - MARGIN
-    page.rule(MARGIN, right_edge, MARGIN + QR_SIZE + 12, RULE, INK)
+    page.rule(MARGIN, right_edge, FOOTER_TOP, RULE, INK)
     widget = QrCodeWidget(qr_url(doc))
     x0, y0, x1, y1 = widget.getBounds()
     drawing = Drawing(QR_SIZE, QR_SIZE, transform=[QR_SIZE / (x1 - x0), 0, 0, QR_SIZE / (y1 - y0), 0, 0])
@@ -386,20 +418,33 @@ def _footer(canvas: Canvas, page: _Page, doc: InvoiceDocument, words: dict[str, 
     page.right(right_edge, MARGIN + 25, day(doc.cae_due_date))
 
 
+def _fits_one_page(doc: InvoiceDocument, words: dict[str, str], top: float) -> bool:
+    """Whether the totals drawn from `top` end above ARCA's authorization, tried on a scratch page."""
+    return _totals(_Page(Canvas(BytesIO(), pagesize=A4)), doc, words, top) >= FOOTER_TOP + FOOTER_GAP
+
+
 def render_invoice(doc: InvoiceDocument) -> bytes:
-    words = _ENGLISH if doc.invoice_type == "E" and doc.language == ENGLISH else _SPANISH
+    english = doc.invoice_type == "E" and doc.language == ENGLISH
+    words = (_ENGLISH_CREDIT_NOTE if doc.is_credit_note else _ENGLISH) if english else _SPANISH
     buffer = BytesIO()
     canvas = Canvas(buffer, pagesize=A4, invariant=1, pageCompression=1)
-    canvas.setTitle(f"Factura {doc.invoice_type} {doc.point_of_sale:05d}-{doc.number:08d}")
+    title = "Nota de crédito" if doc.is_credit_note else "Factura"
+    canvas.setTitle(f"{title} {doc.invoice_type} {doc.point_of_sale:05d}-{doc.number:08d}")
     page = _Page(canvas)
 
-    top = PAGE_HEIGHT - MARGIN
-    if doc.is_test:
-        top = _test_marks(canvas, page, top)
-    top = _header(canvas, page, doc, words, top)
-    top = _period(page, doc, words, top)
+    def start_page() -> float:
+        """The test marks and the heading, on every page; returns where the content starts."""
+        top = PAGE_HEIGHT - MARGIN
+        if doc.is_test:
+            top = _test_marks(canvas, page, top)
+        return _header(canvas, page, doc, words, top)
+
+    top = _period(page, doc, words, start_page())
     top = _client(page, doc, words, top)
     top = _item(page, doc, words, top)
+    if not _fits_one_page(doc, words, top):  # a long description: totals and CAE go on a second page
+        canvas.showPage()
+        top = start_page()
     _totals(page, doc, words, top)
     _footer(canvas, page, doc, words)
 

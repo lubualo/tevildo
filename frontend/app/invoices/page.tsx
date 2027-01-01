@@ -16,7 +16,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { isCancelled, isCreditNote, type Invoice } from "@/lib/schemas/invoice";
 import { type LoadResult, loadJson } from "@/lib/api";
-import { issuanceListSchema, type Issuance } from "@/lib/schemas/issuance";
+import { DOCUMENT_NOUNS, documentTitle, issuanceListSchema, type Issuance } from "@/lib/schemas/issuance";
 import { formatArs, formatDate, formatInCurrency } from "@/lib/format";
 import { ErrorAlert } from "@/components/error-alert";
 import { InvoiceStatus } from "@/components/invoice-status";
@@ -46,6 +46,19 @@ async function requestOpenIssuances(): Promise<Issuance[]> {
   return parsed?.success ? parsed.data.filter((issuance) => issuance.unresolved || issuance.pdf_missing) : [];
 }
 
+/** What waits, and what it stops: a missing PDF stops nothing, and each kind of document is numbered apart. */
+function openIssuancesText(issuances: Issuance[]): string {
+  const [first] = issuances;
+  if (issuances.length > 1) {
+    const blocks = issuances.some((issuance) => issuance.unresolved);
+    return `Hay ${issuances.length} emisiones sin terminar.${blocks ? " Mientras haya una sin respuesta, no se puede emitir otra igual en su punto de venta." : ""}`;
+  }
+  const title = documentTitle(first);
+  if (!first.unresolved) return `ARCA autorizó la ${title}, pero falta guardar su PDF.`;
+  const next = `${DOCUMENT_NOUNS[first.document_kind]} ${first.invoice_type}`;
+  return `La emisión de la ${title} quedó sin resolver. Hasta resolverla no se puede emitir otra ${next} en ese punto de venta.`;
+}
+
 function OpenIssuancesBanner({ issuances }: { issuances: Issuance[] }) {
   if (issuances.length === 0) return null;
   const [first] = issuances;
@@ -56,15 +69,12 @@ function OpenIssuancesBanner({ issuances }: { issuances: Issuance[] }) {
     >
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <p className="min-w-0">
-        {issuances.length === 1
-          ? `La emisión de la Factura ${first.invoice_type} ${first.number_text} quedó sin resolver.`
-          : `Hay ${issuances.length} emisiones sin resolver.`}{" "}
-        Hasta resolverla no se puede emitir otra en ese punto de venta.{" "}
+        {openIssuancesText(issuances)}{" "}
         <Link
           href={issuances.length === 1 ? `/invoices/issuances/${first.id}` : "/invoices/issuances"}
           className="font-medium underline underline-offset-4"
         >
-          {issuances.length === 1 ? "Resolverla" : "Ver Emisiones"}
+          {issuances.length > 1 ? "Ver Emisiones" : first.unresolved ? "Resolverla" : "Completarla"}
         </Link>
       </p>
     </div>
